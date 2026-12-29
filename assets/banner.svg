@@ -1,19 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" role="img" aria-label="HProxy: Proxy Checker, Connector &amp; Switcher">
-  <defs>
-    <!-- The blue H, on a light ground: the brand rule (never a white H, never a blue ground). -->
-    <linearGradient id="hp-h" x1="0" y1="0" x2="21.44" y2="26" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#3D7BFF"/>
-      <stop offset="0.55" stop-color="#0158FF"/>
-      <stop offset="1" stop-color="#013599"/>
-    </linearGradient>
-  </defs>
   <rect x="1" y="1" width="998" height="258" rx="24" fill="#FFFFFF" stroke="#D6E2FF" stroke-width="2"/>
-  <g transform="translate(80,62) scale(4.35)" fill="url(#hp-h)">
-    <path d="M0 0V0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0V0Z"/>
-    <rect x="14.2188" width="7.21633" height="26"/>
-    <path d="M7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349V26Z"/>
-  </g>
-  <text x="226" y="114" font-family="'Geist','Inter','Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif" font-size="72" font-weight="700" letter-spacing="-2.3" fill="#0A1020">HProxy</text>
-  <text x="228" y="160" font-family="'Geist','Inter','Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif" font-size="34" font-weight="500" letter-spacing="-0.5" fill="#48536D">Proxy Checker, Connector &amp; Switcher</text>
-  <text x="229" y="210" font-family="'Geist','Inter','Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif" font-size="20" font-weight="600" fill="#0158FF">Windows · macOS · Linux · Android<tspan fill="#48536D" font-weight="400">   ·   free, open source, no account</tspan></text>
+  <!-- the logo: written by a script, never by hand -->
+  <g transform="translate(64 44) scale(0.092)"><g transform="scale(28.0769)"><defs><linearGradient id="hp-h" x1="0" y1="0" x2="22" y2="26" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3D7BFF"/><stop offset="0.5" stop-color="#0158FF"/><stop offset="1" stop-color="#013599"/></linearGradient></defs><path d="M0 0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0ZM14.2188 0H21.4351V26H14.2188ZM7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349Z" fill="url(#hp-h)"/></g><path d="M778.88 730V30H1042.28Q1126.88 30 1182.38 58.5Q1237.98 87.1 1265.18 135.9Q1292.38 184.8 1292.38 246.9Q1292.38 304.5 1266.18 353.4Q1240.08 402.3 1184.58 432.5Q1129.08 462.6 1042.28 462.6H913.88V730ZM913.88 353.5H1033.78Q1098.08 353.5 1126.48 324.6Q1154.78 295.6 1154.78 246.8Q1154.78 196.4 1126.48 168.1Q1098.08 139.9 1033.78 139.9H913.88ZM1362.78 730V234H1482.78L1495.58 327.1Q1513.98 294.8 1540.28 271.4Q1566.58 248 1601.08 235Q1635.58 222 1676.88 222V364.5H1639.88Q1608.58 364.5 1582.28 371.5Q1556.08 378.6 1537.08 394.7Q1518.08 410.7 1507.88 438.4Q1497.78 466.2 1497.78 507.6V730ZM1969.28 742Q1897.88 742 1840.18 708.8Q1782.38 675.7 1748.68 616.9Q1715.08 558.2 1715.08 482.4Q1715.08 405.3 1748.98 346.6Q1782.78 287.8 1840.68 254.9Q1898.58 222 1969.98 222Q2042.28 222 2099.98 254.9Q2157.78 287.8 2191.48 346.4Q2225.08 405 2225.08 482.3Q2225.08 558.7 2191.28 617.2Q2157.38 675.7 2099.48 708.8Q2041.58 742 1969.28 742ZM1969.48 625.5Q2002.08 625.5 2028.58 609.4Q2054.98 593.4 2071.28 561.3Q2087.58 529.2 2087.58 482Q2087.58 434.2 2071.48 402.4Q2055.48 370.6 2028.98 354.6Q2002.48 338.5 1970.38 338.5Q1939.08 338.5 1912.08 354.6Q1885.18 370.6 1868.88 402.5Q1852.68 434.4 1852.68 482.1Q1852.68 529.1 1868.88 561.3Q1885.18 593.4 1911.68 609.4Q1938.18 625.5 1969.48 625.5ZM2240.08 730 2422.08 482 2240.08 234H2385.68L2508.78 405.6L2631.78 234H2776.88L2594.98 482L2776.88 730H2631.78L2508.78 558.4L2385.68 730ZM2896.58 950 3020.58 674H2990.38L2787.68 234H2934.38L3080.08 551.6L3209.68 234H3353.58L3039.68 950ZM3394.68 735Q3357.38 735 3334.08 712.3Q3310.88 689.7 3310.88 657.5Q3310.88 624.1 3334.08 601.4Q3357.38 578.8 3394.68 578.8Q3431.38 578.8 3454.38 601.4Q3477.48 624.1 3477.48 657.5Q3477.48 689.7 3454.38 712.3Q3431.38 735 3394.68 735Z" fill="#0A1020"/></g>
+  <!-- the logo's end -->
+  <text x="64" y="166" font-family="'Geist','Inter','Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif" font-size="34" font-weight="500" letter-spacing="-0.5" fill="#48536D">Proxy Checker, Connector &amp; Switcher</text>
+  <text x="65" y="212" font-family="'Geist','Inter','Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif" font-size="20" font-weight="600" fill="#0158FF">Windows · macOS · Linux · Android<tspan fill="#48536D" font-weight="400">   ·   free, open source, no account</tspan></text>
 </svg>
