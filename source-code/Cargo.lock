@@ -1610,7 +1610,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hproxy-api"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "futures",
  "getrandom 0.2.17",
@@ -1625,7 +1625,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-chat"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "futures-util",
  "log",
@@ -1639,7 +1639,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-checker"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1678,7 +1678,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-cli"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "chrono",
  "hproxy-api",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-connection"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "hproxy-api",
  "hproxy-places",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-mobile"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "chrono",
  "hproxy-api",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-places"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "hproxy-probe",
  "serde",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-probe"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "futures",
  "log",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-relay"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "hproxy-probe",
  "reqwest 0.12.28",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-system"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "hproxy-tunnel"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "libc",
  "log",
