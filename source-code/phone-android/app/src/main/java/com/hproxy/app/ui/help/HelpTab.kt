@@ -138,7 +138,7 @@ fun HelpTab() {
             item("hello") {
                 val hello = intro?.welcome?.takeIf { it.isNotBlank() } ?: intro?.greeting?.takeIf { it.isNotBlank() }
                     // The live chat's own welcome (2026-10-19): what shows while the chat connects stays.
-                    ?: "Hey 👋 This is a live chat with HProxy: ask us anything and we'll help you instantly. If it's about an order, send your order ID too."
+                    ?: "Hey! Ask me anything about proxies, plans or your order, or report a bug. We understand every language, so write in yours."
                 Bubble(hello, mine = false, at = null, sent = SupportChat.Sent.Delivered) {}
             }
             items(messages, key = { it.id }) { m ->

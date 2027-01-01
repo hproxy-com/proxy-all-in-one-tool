@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -443,6 +445,9 @@ private fun FlipRun(cards: List<Card>, stage: Stage, onOpen: (Card) -> Unit) {
 private fun FlipCard(c: Card, rank: Int?, w: Dp, h: Dp, onClick: () -> Unit) {
     val a = c.answer
     val turn = remember(c.i) { Animatable(if (a != null) 180f else 0f) }
+    // Which face shows changes once per turn, at 90° (2027-01-01): read through derivedStateOf, so a turning card is
+    // built again once instead of for every frame of its turn; the angle itself is read only in the layer below.
+    val past by remember(turn) { derivedStateOf { turn.value > 90f } }
     LaunchedEffect(a != null) {
         if (a != null && turn.value < 180f) turn.animateTo(180f, tween(520, easing = TURN))
     }
@@ -454,9 +459,13 @@ private fun FlipCard(c: Card, rank: Int?, w: Dp, h: Dp, onClick: () -> Unit) {
             .graphicsLayer {
                 rotationY = turn.value
                 cameraDistance = 12f * density
+                // Drawn once, flat, into a layer of its own, and that picture is what turns (2027-01-01): text under
+                // a 3D turn is laid out again for every frame, and dozens of cards turning at once during a check held
+                // a slow phone's render thread in its text cache for over five seconds (an ANR, "GPU not responding").
+                compositingStrategy = CompositingStrategy.Offscreen
             },
     ) {
-        val up = turn.value > 90f && a != null
+        val up = past && a != null
         if (!up) {
             Column(
                 Modifier.fillMaxSize().clip(shape).background(C.s2).border(1.dp, C.line, shape),

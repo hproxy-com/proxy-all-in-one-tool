@@ -47,7 +47,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.5.4"
 edition = "2021"
 license = "MIT"
 authors = ["HProxy"]

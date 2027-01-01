@@ -44,9 +44,8 @@ export type ChatState = {
 export const START: ChatState = { messages: [], link: "closed", online: false, typing: false, intro: null, conversation: null, token: null, unseen: 0 };
 
 /** The words the chat starts with when it has none of its own (and while it connects): the live
-    chat's own welcome since 2026-10-19, so nothing changes once the chat answers. */
-export const HELLO =
-  "Hey, this is a live chat with HProxy: ask us anything and we'll help you instantly. If it's about an order, send your order ID too.";
+    chat's own English welcome, so nothing changes once the chat answers (since 2027-01-01 it also asks for bugs). */
+export const HELLO = "Hey! Ask me anything about proxies, plans or your order, or report a bug. We understand every language, so write in yours.";
 
 /** The three ways people start: an idea, a problem, a country. */
 export const STARTERS: readonly (readonly [string, string])[] = [
