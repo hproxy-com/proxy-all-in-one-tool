@@ -29,23 +29,6 @@ export const ROTATION_HINT: Record<Rule, string> = {
 /** Whether a rule takes a number: connections for `every_n`, minutes for `every_minutes`. */
 export const takesN = (rule: Rule): boolean => rule === "every_n" || rule === "every_minutes";
 
-/** The countries the Free tab offers before the pool's own list is in, or when
-    it cannot be loaded (lib/freeList.ts, countryChoices). The pool usually has
-    many more. Empty = anywhere. */
-export const FREE_COUNTRIES: readonly (readonly [string, string])[] = [
-  ["", "Anywhere"],
-  ["US", "United States"],
-  ["GB", "United Kingdom"],
-  ["DE", "Germany"],
-  ["FR", "France"],
-  ["NL", "Netherlands"],
-  ["CA", "Canada"],
-  ["JP", "Japan"],
-  ["SG", "Singapore"],
-  ["BR", "Brazil"],
-  ["IN", "India"],
-  ["AU", "Australia"],
-];
 
 /** Non-empty lines of a pasted list. */
 export function listLines(text: string): string[] {
@@ -162,6 +145,8 @@ export type Verdict = {
   /** Short facts to show as quiet tags after the headline. */
   details: string[];
   cc?: string;
+  /** Where it came out, one of the details: "Frankfurt, Germany". */
+  place?: string;
 };
 
 /** City and country as one phrase, from whatever is known. */
@@ -197,13 +182,14 @@ export function verdictOf(r: CheckResult): Verdict {
   if (r.exit_ip && r.exit_ip !== r.ip) details.push(`exit ${r.exit_ip}`);
   if (r.asn_org) details.push(r.asn_org);
   const cc = r.country_code?.toLowerCase() ?? undefined;
-  if (u) return { tone: TONE_OF[u.tone], headline: u.says, details, cc };
+  if (u) return { tone: TONE_OF[u.tone], headline: u.says, details, cc, place };
   // A row the engine did not read (checked through the API): only what answered.
   return {
     tone: slow ? "warn" : "ok",
     headline: latency != null ? `Working · ${latency} ms` : "Working",
     details,
     cc,
+    place,
   };
 }
 
@@ -234,9 +220,12 @@ export function addressInUse(inUse: string): string | null {
   return /^(\[[^\]\s]+\]|[^\s:@[\]]+):\d{1,5}$/.test(addr) ? addr : null;
 }
 
-/** The name of a free-pool country, or "Anywhere". */
-export function freeCountryName(code: string): string {
-  return code ? (countryName(code) ?? code.toUpperCase()) : "Anywhere";
+
+/** An address on a named host, as the host and its port (":10003"); null for an IP address, a given name and anything
+    else. */
+export function hostAndPort(text: string): [string, string] | null {
+  const at = /^(?!\d+\.\d+\.\d+\.\d+:)(\S+)(:\d{1,5})$/.exec(text);
+  return at ? [at[1], at[2]] : null;
 }
 
 /** What a proxy is called on screen: the name it was given; else the session
@@ -282,13 +271,15 @@ export const spacedN = (n: number): string => n.toLocaleString("en-US").replace(
     holds one), where they all are when they agree, and its rule. "100
     sessions in California · the same proxy until it dies". */
 export function groupWords(g: Pick<GroupView, "size" | "rule" | "n" | "summary">): string {
+  // A group made to be filled later (2026-12-27): how it moves means nothing yet.
+  if (g.size === 0) return "No proxies yet";
   const what = g.size === 1 ? "proxy" : g.summary.sessions === g.size ? "sessions" : "proxies";
   const where = targetedPlace(g.summary.shared);
   return `${spacedN(g.size)} ${what}${where ? ` in ${where}` : ""} · ${ruleWords(g.rule, g.n)}`;
 }
 
 /** How quick a proxy answered, as three bars, the same on every list (My
-    proxies, the free proxies, Recent). The whole test through it (to the proxy,
+    proxies, Groups, Recent). The whole test through it (to the proxy,
     through it to a site over HTTPS, and back) under 0.8 seconds is fast, under
     2 seconds fine, anything slower slow. VPN apps grade a bare ping (three bars
     under 200 ms); a test through a proxy takes several round trips,
@@ -380,3 +371,6 @@ export function lineParts(line: string): { address: string; user?: string; schem
   }
   return { address: body, scheme };
 }
+
+/** A sentence from the engine, as a sentence on the screen. */
+export const capitalized = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);

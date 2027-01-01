@@ -11,9 +11,9 @@ import {
   formatBytes,
   formatRate,
   groupWords,
+  hostAndPort,
   rateBetween,
   formatDuration,
-  freeCountryName,
   lineParts,
   listLines,
   maskLine,
@@ -255,18 +255,12 @@ describe("words for places", () => {
     expect(addressInUse("")).toBeNull();
   });
 
-  it("says a group's rule and a free country in words", () => {
+  it("says a group's rule in words", () => {
     expect(ruleWords("every_n", 25)).toBe("a new proxy every 25 connections");
     expect(ruleWords("on_failure")).toBe("the same proxy until it dies");
     expect(ruleWords("every_minutes", 10)).toBe("a new proxy every 10 minutes");
     expect(ruleWords("every_minutes", 1)).toBe("a new proxy every minute");
     expect(ruleWords("every_minutes")).toBe("a new proxy every 10 minutes");
-    expect(freeCountryName("")).toBe("Anywhere");
-    expect(freeCountryName("DE")).toBe("Germany");
-    // The pool's countries beyond the app's own table get the browser's name.
-    expect(freeCountryName("KH")).toBe("Cambodia");
-    expect(freeCountryName("hk")).toBe("Hong Kong");
-    expect(freeCountryName("zz")).toBe("ZZ");
   });
 });
 
@@ -340,6 +334,7 @@ describe("how a group moves through its proxies", () => {
       "100 sessions in California · the same proxy until it dies",
     );
     expect(groupWords(group({ size: 2500, rule: "every_minutes", n: 5 }))).toBe("2 500 proxies · a new proxy every 5 minutes");
+    expect(groupWords(group({ size: 0 }))).toBe("No proxies yet");
     expect(groupWords(group({ size: 1, summary: { shared: { country: "DE" }, sessions: 1 } }))).toBe("1 proxy in Germany · the same proxy until it dies");
     expect(groupWords(group({ summary: { shared: {}, sessions: 40 } }))).toBe("100 proxies · the same proxy until it dies");
     expect(spacedN(1_234_567)).toBe("1 234 567");
@@ -375,5 +370,16 @@ describe("rateBetween", () => {
   });
   it("has nothing when the counters start again from zero", () => {
     expect(rateBetween({ at: 0, up: 900, down: 900 }, { at: 1000, up: 10, down: 10 })).toBeNull();
+  });
+});
+
+describe("hostAndPort", () => {
+  it("takes a named host apart, so its port can always show", () => {
+    expect(hostAndPort("gate.example.com:10003")).toEqual(["gate.example.com", ":10003"]);
+    expect(hostAndPort("[2001:db8::1]:8080")).toEqual(["[2001:db8::1]", ":8080"]);
+  });
+
+  it("leaves an IP address, a given name and a session whole", () => {
+    for (const whole of ["198.51.100.7:8080", "Netflix US", "Shop 12:30", "Session 7f3a9c21", ""]) expect(hostAndPort(whole)).toBeNull();
   });
 });

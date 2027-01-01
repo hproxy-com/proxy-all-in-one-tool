@@ -7,15 +7,16 @@
    This run covers what only a real Chrome can: its proxy engine, the
    407 login handshake, failover on a dead exit, the service worker
    being stopped and woken, and the popup against a live connection.
+   Until 1.0.9 it also drove the live free pool (connect, New IP, failover
+   on a dead exit); free proxies left the extension with 1.1.0.
 
    What it touches:
      - Chrome for Testing with a throwaway profile, deleted afterwards.
        Never the installed Chrome, never anyone's profile.
-     - The live free pool through hproxy.com (/api/vpn/next and the
-       echo endpoints), the way any user of the extension does.
-     - Two small proxies of our own on 127.0.0.1 (test-proxy.mjs).
-   What it never does: report anything to /api/vpn/report (the reporter
-   is stubbed in the worker from the first check on), sign in, or buy.
+     - The echo endpoints on hproxy.com (probe.hproxy.com), reached
+       through the test proxies, the way any user's test does.
+     - Small proxies of our own on 127.0.0.1 (test-proxy.mjs).
+   What it never does: sign in, or buy.
 
    Exit code 0 when every check passed, 1 otherwise.
    ============================================================ */
@@ -87,35 +88,6 @@ async function proxySetting() {
 async function webrtcPolicy() {
   return inWorker(`new Promise((r) => chrome.privacy.network.webRTCIPHandlingPolicy.get({}, (d) => r(d.value)))`);
 }
-async function session() {
-  return inWorker(`new Promise((r) => chrome.storage.local.get("hproxy_session", (o) => r(o.hproxy_session || null)))`);
-}
-/* Swap a worker function for a counting stand-in. The original is kept on
-   globalThis so restore() puts it back. */
-async function stub(name, body) {
-  await inWorker(`globalThis.__orig_${name} ??= ${name}; globalThis.__calls_${name} = 0; ${name} = ${body};`);
-}
-/* Keep a worker function, but count its calls. */
-async function countCalls(name) {
-  await inWorker(
-    `globalThis.__orig_${name} ??= ${name}; globalThis.__calls_${name} = 0; ${name} = async (...a) => { globalThis.__calls_${name}++; return globalThis.__orig_${name}(...a); };`,
-  );
-}
-async function restore(name) {
-  await inWorker(`if (globalThis.__orig_${name}) ${name} = globalThis.__orig_${name};`);
-}
-const calls = (name) => inWorker(`globalThis.__calls_${name} || 0`);
-/* The worker keeps the pool batch and the exits that failed in session
-   storage. A check that feeds it fake exits starts from an empty memory. */
-async function forgetPool() {
-  await inWorker(
-    `chrome.storage.session.get(null).then((all) => chrome.storage.session.remove(Object.keys(all).filter((k) => k.startsWith("hproxy_pool:") || k === "hproxy_bad_exits")))`,
-  );
-}
-const deadExits = (port) =>
-  JSON.stringify(["127.0.0.2", "127.0.0.3", "127.0.0.4"].map((ip) => ({ ip, port, protocols: ["http"], country_code: "ZZ" })));
-const vpnSessionOn = (port, label) =>
-  `connectProxy({ scheme: "http", host: "127.0.0.1", port: ${port} }, { mode: "vpn", label: ${JSON.stringify(label)}, exitIp: "127.0.0.1", country: "", vpn: { country: "", protocol: "", recent: [] } })`;
 const want = (name) => !ONLY || ONLY.has(name);
 
 async function screenshot(page, file) {
@@ -177,10 +149,6 @@ try {
   const version = await inWorker("chrome.runtime.getManifest().version");
   record("loads", version === manifest.version, `v${version}, id ${EXT_ID}`);
 
-  /* Nothing in this run reports to the live pool: not the fake dead exits,
-     and not the real ones the searches reject either. */
-  await stub("reportDead", `() => { globalThis.__calls_reportDead++; }`);
-
   const heap0 = await cdp.send("Runtime.getHeapUsage", {}, sw.sessionId);
   record("worker-memory-at-rest", heap0.usedSize < 8e6, `${(heap0.usedSize / 1e6).toFixed(2)} MB used of ${(heap0.totalSize / 1e6).toFixed(2)} MB heap`);
 
@@ -198,200 +166,8 @@ try {
       p.analysisMs !== null,
       `ready in ${p.analysisMs} ms, ${p.remote.length} request(s) to the network: ${[...new Set(p.remote)].join(", ") || "none"}`,
     );
-    /* The VPN tab: 100+ flags. Timed INSIDE the page, in two parts, because
-       they have different causes: when the country list arrives (network,
-       first open of a browser session only; later opens show the kept list)
-       and how long the tab takes to draw once clicked (flags, layout).
-       Polling from here instead measured the network and called it drawing. */
-    const timing = await cdp.evaluate(
-      p.page.sessionId,
-      `new Promise((resolve) => {
-        const start = performance.timeOrigin;
-        const waitList = () => {
-          const imgs = document.querySelectorAll("#countryList img.flag");
-          if (imgs.length > 20) return clickAndTime(Math.round(performance.now()));
-          if (performance.now() > 15000) return resolve({ listMs: null });
-          requestAnimationFrame(waitList);
-        };
-        const clickAndTime = (listMs) => {
-          const t0 = performance.now();
-          document.querySelector('[data-surface="vpn"]').click();
-          const tick = () => {
-            const imgs = [...document.querySelectorAll("#countryList img.flag")];
-            const drawn = imgs.filter((i) => i.complete && i.naturalWidth > 0).length;
-            if (drawn === imgs.length) resolve({ listMs, drawMs: Math.round(performance.now() - t0), flags: imgs.length });
-            else if (performance.now() - t0 > 8000) resolve({ listMs, drawMs: null, flags: drawn, broken: imgs.length - drawn });
-            else requestAnimationFrame(tick);
-          };
-          tick();
-        };
-        waitList();
-      })`,
-    );
-    await sleep(400); // the row entrance animation, for the picture
-    await screenshot(p.page, "real-popup-vpn-idle.png");
-    record(
-      "popup-vpn-tab",
-      timing.drawMs !== null && timing.drawMs < 200,
-      `country list arrived ${timing.listMs} ms after opening (network, first open of the session); ${timing.flags} flags drawn ${timing.drawMs} ms after the click${timing.broken ? `, ${timing.broken} broken` : ""}`,
-    );
     p.stop();
     await closePage(p.page);
-  }
-
-  /* ── the free pool, for real ── */
-  let exitBefore = null;
-  if (want("free-connect")) {
-    const t = Date.now();
-    let r = await send({ type: "vpnConnect", country: "", protocol: "" });
-    let attempts = 1;
-    const tried = [];
-    let got = r?.ok ? await traceIp(20_000) : { ok: false, error: r?.error };
-    tried.push(`${r?.active?.scheme}://${r?.active?.exitIp} ${got.ok ? "ok" : got.error}`);
-    while (!(got.ok && got.ip !== realIp) && attempts < 6) {
-      attempts++;
-      r = await send({ type: "vpnNewIp" });
-      got = r?.ok ? await traceIp(20_000) : { ok: false, error: r?.error };
-      tried.push(`${r?.active?.scheme}://${r?.active?.exitIp} ${got.ok ? "ok" : got.error}`);
-    }
-    console.log(`      exits tried: ${tried.map(mask).join(" | ")}`);
-    const s = await send({ type: "status" });
-    exitBefore = s?.active?.exitIp;
-    const setting = await proxySetting();
-    record(
-      "free-connect",
-      got.ok && got.ip !== realIp,
-      got.ok
-        ? `through ${s?.active?.scheme} exit ${exitBefore} (${s?.active?.country}), site saw ${mask(got.ip)}; ${attempts} exit(s) tried, ${Date.now() - t} ms; Chrome's proxy: ${setting.level}`
-        : `no working exit after ${attempts} tries: ${mask(got.error)}`,
-    );
-    record("webrtc-locked-while-connected", (await webrtcPolicy()) === "disable_non_proxied_udp", `policy "${await webrtcPolicy()}"`);
-
-    if (want("popup-connected")) {
-      const p = await openPopup();
-      const verdict = await cdp.evaluate(p.page.sessionId, `document.getElementById("verdictHead")?.textContent + " / " + document.getElementById("checksToggle")?.title`);
-      const rows = await cdp.evaluate(
-        p.page.sessionId,
-        `[...document.querySelectorAll("#analyzeList .arow")].map((r) => r.dataset.status + ":" + r.querySelector(".arow-label")?.textContent).join(", ")`,
-      );
-      await screenshot(p.page, "real-popup-connected-free.png");
-      record(
-        "popup-connected",
-        p.analysisMs !== null,
-        `analysis in ${p.analysisMs} ms, ${p.remote.length} network request(s); verdict "${mask(verdict)}"; rows ${rows}`,
-      );
-      p.stop();
-      await closePage(p.page);
-    }
-
-    if (want("new-ip")) {
-      const r2 = await send({ type: "vpnNewIp" });
-      const after = r2?.active?.exitIp;
-      const page = await traceIp(20_000);
-      // Either a new exit, or the honest "nothing else passed, still on X".
-      // Never a broken connection.
-      record(
-        "new-ip",
-        page.ok && !!after && (after !== exitBefore || !!r2?.active?.note),
-        `${exitBefore} -> ${after}${r2?.active?.note ? ` (${r2.active.note})` : ""}; a page then ${page.ok ? "loaded" : `failed: ${mask(page.error)}`}`,
-      );
-    }
-  }
-
-  const DEAD = await deadPort();
-
-  /* ── failover heals a dead exit ── */
-  if (want("failover-heals")) {
-    await inWorker(vpnSessionOn(DEAD, "dead test exit"));
-    const t = Date.now();
-    const first = await navigate(cdp, browse.sessionId, TRACE, 15_000);
-    let moved = null;
-    for (let i = 0; i < 60 && !moved; i++) {
-      const s = await session();
-      if (s && s.proxy && s.proxy.host !== "127.0.0.1") moved = s.proxy.host;
-      else await sleep(500);
-    }
-    const healedIn = Date.now() - t;
-    let got = { ok: false };
-    for (let i = 0; i < 4 && moved && !got.ok; i++) {
-      got = await traceIp(20_000);
-      if (!got.ok) await sleep(2_500);
-    }
-    record(
-      "failover-heals",
-      !!moved && got.ok,
-      `dead exit gave "${first.error || "loaded?"}"; moved to ${moved} after ${healedIn} ms; page then ${got.ok ? "loaded" : `failed (${mask(got.error)})`}`,
-    );
-    await send({ type: "disconnect" });
-  }
-
-  /* ── failover gives up in a total outage ── */
-  if (want("failover-cap")) {
-    await forgetPool();
-    await stub("fetchPool", `async () => { globalThis.__calls_fetchPool++; return ${deadExits(DEAD)}; }`);
-    await countCalls("findWorkingExit");
-    await inWorker(vpnSessionOn(DEAD, "dead test exit"));
-    const until = Date.now() + 26_000;
-    let navs = 0;
-    while (Date.now() < until) {
-      await navigate(cdp, browse.sessionId, `${TRACE}?n=${navs++}`, 4_000);
-      await sleep(2_000);
-    }
-    const rounds = await calls("findWorkingExit");
-    const s = await send({ type: "status" });
-    record(
-      "failover-cap",
-      rounds <= 3 && !!s?.active?.failing,
-      `${navs} failing page loads in 26 s caused ${rounds} search round(s) (the cap is 3); badge amber (failing): ${!!s?.active?.failing}`,
-    );
-    await restore("findWorkingExit");
-    await restore("fetchPool");
-    await forgetPool();
-    await send({ type: "disconnect" });
-  }
-
-  /* ── one refused site does not throw away a working exit ── */
-  if (want("blocked-site-keeps-exit")) {
-    const picky = await startTestProxy({ refuse: ["blocked.invalid"] });
-    await countCalls("findWorkingExit");
-    await inWorker(vpnSessionOn(picky.port, "picky test exit"));
-    const ok = await traceIp(15_000);
-    const refused = await navigate(cdp, browse.sessionId, "https://blocked.invalid/", 10_000);
-    await sleep(6_000);
-    const rounds = await calls("findWorkingExit");
-    const s = await session();
-    record(
-      "blocked-site-keeps-exit",
-      ok.ok && rounds === 0 && s?.proxy?.port === picky.port,
-      `working exit loaded a page: ${ok.ok}; one refused site ("${refused.error}") started ${rounds} search(es); still on the same exit: ${s?.proxy?.port === picky.port}`,
-    );
-    await restore("findWorkingExit");
-    await send({ type: "disconnect" });
-    await picky.close();
-  }
-
-  /* ── a free exit that wants a login is skipped, not shown as a login box ── */
-  if (want("free-exit-wants-login")) {
-    const locked = await startTestProxy({ user: "someone", pass: "else" });
-    await forgetPool();
-    await stub("fetchPool", `async () => { globalThis.__calls_fetchPool++; return []; }`);
-    await countCalls("findWorkingExit");
-    await inWorker(vpnSessionOn(locked.port, "locked test exit"));
-    const page = await newPage(cdp);
-    const t = Date.now();
-    const nav = await navigate(cdp, page.sessionId, TRACE, 12_000);
-    await sleep(4_000);
-    const rounds = await calls("findWorkingExit");
-    record(
-      "free-exit-wants-login",
-      rounds >= 1 && Date.now() - t < 12_000 + 4_500,
-      `page ${nav.ok ? "loaded" : `"${nav.error}"`} after ${Date.now() - t - 4_000} ms; searches for another exit: ${rounds} (0 = the browser was left waiting on a login prompt)`,
-    );
-    await closePage(page);
-    await restore("findWorkingExit");
-    await restore("fetchPool");
-    await send({ type: "disconnect" });
-    await locked.close();
   }
 
   /* ── a paid proxy's login ── */
@@ -406,6 +182,25 @@ try {
     );
     const pub = await send({ type: "status" });
     record("password-never-leaves-the-worker", !JSON.stringify(pub).includes("right:pass@1"), "status answer carries no password");
+    record("webrtc-locked-while-connected", (await webrtcPolicy()) === "disable_non_proxied_udp", `policy "${await webrtcPolicy()}"`);
+
+    if (want("popup-connected")) {
+      const p = await openPopup();
+      const verdict = await cdp.evaluate(p.page.sessionId, `document.getElementById("verdictHead")?.textContent + " / " + document.getElementById("checksToggle")?.title`);
+      const rows = await cdp.evaluate(
+        p.page.sessionId,
+        `[...document.querySelectorAll("#analyzeList .arow")].map((r) => r.dataset.status + ":" + r.querySelector(".arow-label")?.textContent).join(", ")`,
+      );
+      await screenshot(p.page, "real-popup-connected-own.png");
+      record(
+        "popup-connected",
+        p.analysisMs !== null,
+        `analysis in ${p.analysisMs} ms, ${p.remote.length} network request(s); verdict "${mask(verdict)}"; rows ${rows}`,
+      );
+      p.stop();
+      await closePage(p.page);
+    }
+    await send({ type: "disconnect" });
   }
 
   if (want("login-refused")) {
@@ -421,6 +216,23 @@ try {
     );
     await send({ type: "disconnect" });
     await strict.close();
+  }
+
+  /* An old password (2026-12-14): HProxy's gateway names it in the 407's status line, and the popup says so instead
+     of "check the username and password" (failure.js ofLoginRefusal), still without a loop. */
+  if (want("login-old-password")) {
+    const gw = await startTestProxy({ user: "hpx-user", pass: "the-new-one", oldPass: "the-old-one" });
+    await send({ type: "pinConnect", proxy: { scheme: "http", host: "127.0.0.1", port: gw.port, username: "hpx-user", password: "the-old-one" }, label: "old password" });
+    const got = await traceIp(15_000);
+    await sleep(500);
+    const s = await send({ type: "status" });
+    record(
+      "login-old-password",
+      !got.ok && s?.active?.loginRefused === true && s?.active?.loginRefusedWhy === "Old password: changed on 2026-12-14 06:51 UTC" && gw.stats.challenges <= 4,
+      `page ${got.ok ? "loaded?!" : "refused"}; the words "${s?.active?.loginRefusedWhy}"; the proxy was asked ${gw.stats.challenges}x`,
+    );
+    await send({ type: "disconnect" });
+    await gw.close();
   }
 
   /* ── "Connect a proxy" tests the person's own proxy IN this browser
@@ -545,8 +357,6 @@ try {
         await send({ type: "status" }); // wakes it, for the checks that follow
         sw = await attachServiceWorker(cdp, EXT_ID);
       }
-      // A fresh worker: the reporter stub went with the old one.
-      await stub("reportDead", `() => { globalThis.__calls_reportDead++; }`);
       record(
         "login-after-worker-restart",
         got.ok && cold.stats.challenges > asked && !!woke,
@@ -606,7 +416,6 @@ try {
   }
   await good.close();
 
-  await restore("reportDead");
   const heap1 = await cdp.send("Runtime.getHeapUsage", {}, sw.sessionId);
   record("worker-memory-after-run", heap1.usedSize < 8e6, `${(heap1.usedSize / 1e6).toFixed(2)} MB used`);
   record("no-script-errors", errors.length === 0, errors.length ? mask(errors.slice(0, 5).join(" | ")) : "none in the worker or any page");

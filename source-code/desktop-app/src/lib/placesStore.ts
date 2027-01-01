@@ -7,16 +7,19 @@
    (components/connect/connection.tsx, usePlaces). Tests make their own store
    over a pretend app (placesStore.test.ts). */
 
-import { EMPTY_LIBRARY, type Details, type GroupInput, type LibraryView, type Place, type ProxyView } from "./places";
+import { EMPTY_LIBRARY, type Details, type GroupInput, type LibraryView, type Place, type ProxyView, type Verdict } from "./places";
 import {
   placesAdd,
   placesCheck,
   placesDescribe,
   placesForget,
+  placesForgetMany,
   placesGet,
   placesGroupDescribe,
   placesGroupForget,
   placesGroupSave,
+  placesGroupFrom,
+  placesGroupAdd,
   placesMoveFromWindow,
   placesNameEach,
   placesPick,
@@ -43,8 +46,11 @@ export type PlacesBridge = {
   describe: typeof placesDescribe;
   describeGroup: typeof placesGroupDescribe;
   forget: typeof placesForget;
+  forgetMany: typeof placesForgetMany;
   pick: typeof placesPick;
   saveGroup: typeof placesGroupSave;
+  groupFrom: typeof placesGroupFrom;
+  groupAdd: typeof placesGroupAdd;
   forgetGroup: typeof placesGroupForget;
   check: typeof placesCheck;
 };
@@ -79,6 +85,17 @@ export function createPlacesStore(app: PlacesBridge, readOld: () => WindowStorag
     return answer;
   }
   const same = (v: LibraryView) => v;
+
+  /** What checks found and the view does not show yet, by proxy. */
+  const landing = new Map<string, Verdict | undefined>();
+  /** Show what the checks found since the last time, all in one change. */
+  const land = () => {
+    if (!landing.size) return;
+    const found = new Map(landing);
+    landing.clear();
+    const proxies = snap.view.proxies.map((p) => (found.has(p.id) ? { ...p, last: found.get(p.id) } : p));
+    set({ view: { ...snap.view, proxies } });
+  };
 
   return {
     subscribe(fn: () => void): () => void {
@@ -132,6 +149,10 @@ export function createPlacesStore(app: PlacesBridge, readOld: () => WindowStorag
     async forget(id: string): Promise<void> {
       await ask(app.forget(id), same);
     },
+    /** Several at once, in one change. */
+    async forgetMany(ids: string[]): Promise<void> {
+      if (ids.length) await ask(app.forgetMany(ids), same);
+    },
     /** The place the switch connects to. Rejects for one that is gone. */
     async pick(place: Place | null): Promise<void> {
       await ask(app.pick(place), same);
@@ -140,18 +161,29 @@ export function createPlacesStore(app: PlacesBridge, readOld: () => WindowStorag
     async saveGroup(group: GroupInput): Promise<string> {
       return (await ask(app.saveGroup(group), (a) => a.view)).ids[0];
     },
+    /** A new group out of saved proxies; its id. */
+    async groupFrom(ids: string[], name: string): Promise<string> {
+      return (await ask(app.groupFrom(ids, name), (a) => a.view)).ids[0];
+    },
+    /** More proxies for a group (lines, and saved proxies by id); how many came in. */
+    async groupAdd(id: string, lines: string[], ids: string[]): Promise<number> {
+      return (await ask(app.groupAdd(id, lines, ids), (a) => a.view)).added;
+    },
     async forgetGroup(id: string): Promise<void> {
       await ask(app.forgetGroup(id), same);
     },
 
     /** Check a saved proxy again. Only what the check found is taken from the
-        answer: a rename made while it ran stays. */
-    async check(id: string): Promise<ProxyView> {
+        answer: a rename made while it ran stays. `later`: one of many, whose
+        answer waits for `land`, so a thousand of them do not draw every list a
+        thousand times. */
+    async check(id: string, later = false): Promise<ProxyView> {
       const checked = await app.check(id);
-      const proxies = snap.view.proxies.map((p) => (p.id === id ? { ...p, last: checked.last } : p));
-      set({ view: { ...snap.view, proxies } });
+      landing.set(id, checked.last);
+      if (!later) land();
       return checked;
     },
+    land,
   };
 }
 
@@ -166,8 +198,11 @@ export const placesStore = createPlacesStore(
     describe: placesDescribe,
     describeGroup: placesGroupDescribe,
     forget: placesForget,
+    forgetMany: placesForgetMany,
     pick: placesPick,
     saveGroup: placesGroupSave,
+    groupFrom: placesGroupFrom,
+    groupAdd: placesGroupAdd,
     forgetGroup: placesGroupForget,
     check: placesCheck,
   },

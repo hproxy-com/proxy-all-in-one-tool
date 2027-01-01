@@ -1,3 +1,5 @@
+import { LOGO, LOGO_LIGHT } from "./logo.generated";
+
 /**
  * The real HProxy letterform, the same paths the website's logo draws.
  *
@@ -18,33 +20,31 @@
  * first is conditionally removed.
  */
 
-const STEM_LEFT = "M0 0V0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0V0Z";
-const RIBBON =
-  "M7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349V26Z";
-
 export type HLetterProps = {
   className?: string;
-  /** `blue` paints the design-system gradient; `current` inherits text colour. */
+  /** `blue` paints the logo's gradient; `current` inherits text colour. */
   fill?: "blue" | "current";
   gid?: string;
 };
 
+/** The H's blue, from the top left to the bottom right of its own 22 x 26 box. */
+export function LogoGradient({ id }: { id: string }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="22" y2="26" gradientUnits="userSpaceOnUse">
+        {LOGO_LIGHT.h.map((c, i) => (
+          <stop key={c} offset={i / 2} style={{ stopColor: `var(--logo-${i + 1}, ${c})` }} />
+        ))}
+      </linearGradient>
+    </defs>
+  );
+}
+
 export default function HLetter({ className = "", fill = "current", gid = "hx" }: HLetterProps) {
-  const paint = fill === "blue" ? `url(#${gid}-a)` : "currentColor";
   return (
     <svg viewBox="0 0 22 26" fill="none" className={className} aria-hidden="true">
-      {fill === "blue" && (
-        <defs>
-          <linearGradient id={`${gid}-a`} x1="0" y1="0" x2="22" y2="26" gradientUnits="userSpaceOnUse">
-            <stop offset="0" style={{ stopColor: "var(--digi-light)" }} />
-            <stop offset="0.5" style={{ stopColor: "var(--digi)" }} />
-            <stop offset="1" style={{ stopColor: "var(--digi-deep)" }} />
-          </linearGradient>
-        </defs>
-      )}
-      <path d={STEM_LEFT} fill={paint} />
-      <rect x="14.2188" width="7.21633" height="26" fill={paint} />
-      <path d={RIBBON} fill={paint} />
+      {fill === "blue" && <LogoGradient id={`${gid}-a`} />}
+      <path d={LOGO.hPath} fill={fill === "blue" ? `url(#${gid}-a)` : "currentColor"} />
     </svg>
   );
 }

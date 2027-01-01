@@ -3,7 +3,9 @@
    on it, dark by default as the app is; your own proxies first, the free exits
    the extra, the checks of a connection as one line that opens. The app's
    look: Inter, words and hairlines instead of cards, one solid blue for what
-   is chosen or on, the H's corners on what you press.
+   is chosen or on. The buttons and fields are controls.css (1.2.0), shared
+   with "Your proxies" and the welcome tab: even corners everywhere, only the
+   H switch keeps the logo's shape.
 
    Nothing see-through (the house rule since 2026-09-26, checked by
    scripts/verify-design.mjs): a box is solid with a hairline, what is on is
@@ -91,7 +93,7 @@ button {
 .sheet-list::-webkit-scrollbar-thumb,
 .usage-last::-webkit-scrollbar-thumb {
   border: 2px solid var(--canvas);
-  border-radius: 4px 1px 4px 1px;
+  border-radius: 4px;
   background: var(--bar);
 }
 
@@ -260,39 +262,37 @@ button {
   justify-content: space-between;
   padding: 0 8px 0 16px;
 }
+/* The logo (written into the page by a script): as large as the font size here, white where the head is blue. */
 .brand {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 1px;
+  display: inline-block;
   font-size: 15px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  transition: color 200ms ease 140ms;
+  line-height: 1.5;
 }
-.brand svg {
-  width: auto;
-  height: 0.74em;
-  fill: var(--digi);
+.logo {
+  display: inline-block;
+  width: 3.4775em;
+  height: 0.73em;
+  overflow: visible;
+  vertical-align: baseline;
+}
+.logo-1 {
+  stop-color: var(--logo-1);
+}
+.logo-2 {
+  stop-color: var(--logo-2);
+}
+.logo-3 {
+  stop-color: var(--logo-3);
+}
+.logo-mark {
+  fill: url(#logo-h);
+}
+.logo-word {
+  fill: var(--logo-word);
   transition: fill 200ms ease 140ms;
 }
-.brand b {
-  margin-left: 1px;
-  font-weight: 750;
-}
-.brand i {
-  font-style: normal;
-  color: var(--digi);
-  transition: color 200ms ease 140ms;
-}
-.hero[data-phase="on"] .brand,
-.hero[data-phase="rotating"] .brand,
-.hero[data-phase="on"] .brand i,
-.hero[data-phase="rotating"] .brand i {
-  color: #fff;
-}
-.hero[data-phase="on"] .brand svg,
-.hero[data-phase="rotating"] .brand svg {
+.hero[data-phase="on"] .logo path,
+.hero[data-phase="rotating"] .logo path {
   fill: #fff;
 }
 /* A mark that is pressed: plain, no tile behind it. */
@@ -323,6 +323,14 @@ button {
 .top-btn:focus-visible {
   outline: 2px solid var(--digi);
   outline-offset: -2px;
+}
+.top-actions {
+  display: flex;
+  align-items: center;
+}
+/* Signed in with HProxy (1.2.0): the head of the person is filled (popup.js drawAccount). */
+.top-btn.is-signed svg circle {
+  fill: currentColor;
 }
 .hero[data-phase="on"] .top-btn,
 .hero[data-phase="rotating"] .top-btn {
@@ -490,9 +498,12 @@ html[data-theme="midnight"] .knob {
 .hero[data-phase="rotating"] .now-flag svg {
   stroke: #fff;
 }
+/* A long IPv6 address shortens with "…" beside New IP instead of running under it. */
 .now-ip {
   min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 15px;
   font-weight: 750;
   letter-spacing: -0.01em;
@@ -517,14 +528,11 @@ html[data-theme="midnight"] .knob {
   color: var(--ink-mute);
   transition: color 200ms ease 140ms;
 }
-.now-sub .link-btn {
-  flex: none;
-  transition: color 200ms ease 140ms;
+.now-address .btn {
+  margin-left: 2px;
 }
 .hero[data-phase="on"] .now-ip,
-.hero[data-phase="rotating"] .now-ip,
-.hero[data-phase="on"] .now-sub .link-btn,
-.hero[data-phase="rotating"] .now-sub .link-btn {
+.hero[data-phase="rotating"] .now-ip {
   color: #fff;
 }
 .hero[data-phase="on"] .now-words,
@@ -735,85 +743,49 @@ html[data-theme="midnight"] .knob {
   justify-self: start;
   margin-top: 6px;
 }
-.checks-body > .link-btn {
-  margin-top: 8px;
+.checks-body > .btn {
+  margin-top: 10px;
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   THE TABS: the computer app's menu, the current one solid blue, which slides
-   to the one you press (popup.js, placeBar). My proxies first: the popup
-   connects your own proxies; Free is the extra. They stay while the list
-   scrolls under them.
+   THE TITLE over your proxies, with how many there are, on a hairline. It
+   stays while the list scrolls under it. Until 1.0.9 two tabs stood here (My
+   proxies, Free) with a solid blue bar sliding under the current one; one tab
+   alone would have been a wide blue button that does nothing.
    ══════════════════════════════════════════════════════════════════════ */
 
 .tabs-band {
   position: sticky;
   top: 0;
   z-index: 3;
-  padding: 10px calc(16px - var(--gutter)) 8px 16px;
+  padding: 12px calc(16px - var(--gutter)) 0 16px;
   background: var(--canvas);
 }
-.tabs {
-  position: relative;
+.band-row {
   display: flex;
-  height: 38px;
-  padding: 3px;
-  border-radius: 12px 4px 12px 4px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.tabs .tab {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  flex: 1;
+  min-height: 39px;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--hairline);
+}
+.band-row .select {
+  max-width: 150px;
+}
+.band-title {
+  display: flex;
+  align-items: baseline;
   gap: 7px;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 10px 3px 10px 3px;
-  cursor: pointer;
+  margin: 0;
   font-size: 13px;
   font-weight: 700;
-  color: var(--ink-mute);
-  background: transparent;
-  transition: color 160ms ease;
-}
-.tabs .tab:hover {
   color: var(--ink);
 }
-.tabs .tab.is-on {
-  color: #fff;
-}
-.tabs .tab:focus-visible {
-  outline: 2px solid var(--digi);
-  outline-offset: 2px;
-}
-.tabs .count {
+.band-title .count {
   font-size: 12px;
   font-weight: 650;
   color: var(--ink-soft);
-  transition: color 160ms ease;
-}
-.tabs .tab.is-on .count {
-  color: var(--flood-words);
-}
-.tabs-bar {
-  position: absolute;
-  left: 0;
-  top: 3px;
-  width: 0;
-  height: 32px;
-  border-radius: 10px 3px 10px 3px;
-  background: var(--digi);
-  transition:
-    transform 420ms var(--glide),
-    width 420ms var(--glide);
-}
-.tabs-bar[data-still] {
-  transition: none;
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -853,97 +825,9 @@ html[data-theme="midnight"] .knob {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 4.5 4.5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 4.5 4.5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.input {
-  width: 100%;
-  height: 36px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 11px 4px 11px 4px;
-  outline: 0;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--bar);
-  transition: box-shadow 160ms ease;
-}
-.input::placeholder {
-  color: var(--ink-soft);
-}
-.input:focus {
-  box-shadow: inset 0 0 0 1.5px var(--digi);
-}
 .input--search {
   padding-left: 34px;
 }
-.btn {
-  display: inline-flex;
-  height: 36px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 14px;
-  border: 0;
-  cursor: pointer;
-  border-radius: 11px 4px 11px 4px;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--bar);
-  transition:
-    filter 160ms ease,
-    box-shadow 160ms ease,
-    color 160ms ease;
-}
-.btn--primary {
-  color: #fff;
-  background: var(--digi);
-  box-shadow: none;
-}
-.btn--primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-.btn--ghost:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1px var(--ink-soft);
-}
-.btn--sm {
-  height: 30px;
-  padding: 0 11px;
-  font-size: 12px;
-}
-.btn:disabled {
-  cursor: default;
-  color: var(--ink-soft);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.btn:focus-visible {
-  outline: 2px solid var(--digi);
-  outline-offset: 2px;
-}
-.link-btn {
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--accent-ink);
-  background: transparent;
-}
-.link-btn:hover {
-  color: var(--digi);
-}
-.link-btn:disabled {
-  cursor: default;
-  color: var(--ink-soft);
-}
-
 /* What the field says while it tests, connects or refuses: words, no box. */
 .msg {
   margin: 8px 2px 0;
@@ -988,9 +872,6 @@ html[data-theme="midnight"] .knob {
 .expiry-words [data-tone="bad"] {
   color: var(--danger);
 }
-.expiry-note .link-btn {
-  flex: none;
-}
 
 .list {
   display: flex;
@@ -1022,12 +903,81 @@ html[data-theme="midnight"] .knob {
 .hint + .hint {
   margin-top: -4px;
 }
-.hint .link-btn {
-  font-size: inherit;
+/* Under an empty list: the way to proxies, two buttons under one question. */
+.empty-ways {
+  margin: 14px 2px 4px;
+}
+.empty-ask {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
 }
 
-/* A row you connect through with one click (a saved proxy, a country, the
-   fastest free one): what it is on the left, how it stands on the right.
+/* ── Your HProxy plans (1.2.0, popup.js drawPlans) ─────────────────────
+   Signed in, the person's plans connect from this card: which plan (when there are several), a
+   country and a city, rotating or sticky, Connect. A row of the scroller like the others: no box
+   of its own, a hairline under it. */
+.plans {
+  padding: 12px calc(16px - var(--gutter)) 13px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.plans-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.plans-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.plans-left {
+  flex: none;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-mute);
+}
+.plans-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.plans-grid > .select,
+.plans-grid > .btn {
+  width: 100%;
+}
+.plans-grid > .wide {
+  grid-column: 1 / -1;
+}
+.plans-none {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+.plans .msg {
+  margin: 8px 0 0;
+}
+/* Past a hundred rows: how many more, and the way to all of them. */
+.more-saved {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* A row you connect through with one click (a saved proxy): what it is on
+   the left, how it stands on the right.
    Between hairlines; pointed at, a hairline box; the one in use has the H's
    crossbar on its left and says so. */
 .row {
@@ -1038,7 +988,7 @@ html[data-theme="midnight"] .knob {
   gap: 11px;
   margin: 0 -8px;
   padding: 7px 8px;
-  border-radius: 12px 4px 12px 4px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
   transition: box-shadow 160ms ease;
 }
@@ -1066,8 +1016,7 @@ html[data-theme="midnight"] .knob {
   place-items: center;
 }
 /* A drawn mark where there is no flag: a globe (a proxy whose country is not
-   known yet) in grey; the bolt of the fastest free proxy and the H of a plan
-   solid blue. */
+   known yet) in grey; the H of a plan solid blue. */
 .row-lead svg {
   width: 18px;
   height: 18px;
@@ -1139,7 +1088,7 @@ html[data-theme="midnight"] .knob {
   flex: none;
   align-items: center;
   padding: 0 6px;
-  border-radius: 6px 2px 6px 2px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -1229,13 +1178,12 @@ html[data-theme="midnight"] .knob {
   border: 0;
   cursor: pointer;
   visibility: hidden;
-  border-radius: 8px 3px 8px 3px;
+  border-radius: 6px;
   color: var(--ink-soft);
   background: transparent;
 }
 /* The two side by side, closer than the row's own gap. They stand before what
-   pressing the row does, which keeps the row's right edge, as a country's star
-   does. */
+   pressing the row does, which keeps the row's right edge. */
 .row-edit {
   margin-right: -8px;
 }
@@ -1275,7 +1223,7 @@ html[data-theme="midnight"] .knob {
   gap: 9px;
   margin: 2px -8px 8px;
   padding: 10px;
-  border-radius: 12px 4px 12px 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--bar);
 }
@@ -1311,45 +1259,6 @@ html[data-theme="midnight"] .knob {
   align-items: center;
   gap: 14px;
 }
-/* A country's star: a favorite's is solid blue and always there; the others
-   show their outline only when you point at the row. */
-.row-star {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-  visibility: hidden;
-  color: var(--ink-soft);
-  background: transparent;
-}
-.row-star svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linejoin: miter;
-}
-.row:hover .row-star,
-.row:focus-within .row-star,
-.row-star.on {
-  visibility: visible;
-}
-.row-star:hover {
-  color: var(--ink);
-}
-.row-star.on,
-.row-star.on:hover {
-  color: var(--digi);
-}
-.row-star.on svg {
-  fill: currentColor;
-}
-
 /* Flags: PNGs from flags/*.svg (scripts/rasterize-flags.mjs). */
 .flag {
   display: block;
@@ -1492,7 +1401,7 @@ html[data-theme="midnight"] .knob {
   max-width: 168px;
   padding: 0 8px;
   border: 1px solid var(--bar);
-  border-radius: 9px 3px 9px 3px;
+  border-radius: var(--radius-xs);
   font: inherit;
   font-size: 12px;
   font-weight: 650;
@@ -1507,54 +1416,13 @@ html[data-theme="midnight"] .knob {
   resize: none;
   line-height: 1.45;
 }
-/* The big switch made small: a knob with the H's corners on a track. */
-.toggle {
-  position: relative;
-  width: 40px;
-  height: 24px;
-  flex: none;
-  margin: 0;
-  border: 1px solid var(--bar);
-  border-radius: 9px 3px 9px 3px;
-  appearance: none;
-  cursor: pointer;
-  background: var(--raised);
-  transition:
-    background-color 200ms ease,
-    border-color 200ms ease;
-}
-.toggle::before {
-  content: "";
-  position: absolute;
-  left: 3px;
-  top: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 6px 2px 6px 2px;
-  background: var(--ink-soft);
-  transition:
-    transform 320ms var(--spring),
-    background-color 200ms ease;
-}
-.toggle:checked {
-  border-color: var(--digi);
-  background: var(--digi);
-}
-.toggle:checked::before {
-  transform: translateX(16px);
-  background: #fff;
-}
-.toggle:focus-visible {
-  outline: 2px solid var(--digi);
-  outline-offset: 2px;
-}
 .usage-last {
   max-height: 150px;
   margin: 10px 0 0;
   padding: 8px 10px;
   overflow: auto;
   border: 1px solid var(--hairline);
-  border-radius: 10px 3px 10px 3px;
+  border-radius: var(--radius-xs);
   font-size: 11px;
   line-height: 1.4;
   white-space: pre-wrap;
@@ -1574,6 +1442,175 @@ html[data-theme="midnight"] .knob {
   color: var(--ink-soft);
 }
 
+/* A saved proxy whose last check failed (1.0.7): the failure by its name, red. */
+.row-bad {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--danger);
+}
+/* Under the paste field: a whole list, and every option, on the "Your proxies" page. */
+/* Add proxies (1.2.1): the one big way in, over the paste field; Manage your proxies under the
+   list once there is a list. */
+.add-proxies {
+  margin: 2px 0 10px;
+}
+.manage-proxies {
+  margin: 12px 0 4px;
+}
+#byoRemoveDead {
+  margin-top: 8px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ROUND 5 (1.0.7). "This site" and the rating ask are rows like the
+   checks' line: words and their buttons, a hairline under them.
+   The shortcuts in Settings sit in a hairline frame, the keys' own look.
+   ══════════════════════════════════════════════════════════════════════ */
+.site-now,
+.rate-ask {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px calc(16px - var(--gutter)) 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.site-now-words,
+.rate-words {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-mute);
+}
+.site-now-words b {
+  font-weight: 700;
+  color: var(--ink);
+}
+.site-now .select {
+  max-width: 172px;
+  flex: none;
+}
+/* What a choice for this site did, under its row. */
+.site-said {
+  margin: 0;
+  padding: 7px calc(16px - var(--gutter)) 8px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* Settings' rules (1.2.0, routes.js): a site and its way on a hairline each, the × to drop it. */
+.rules {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border-top: 1px solid var(--divider);
+}
+.rule:last-child {
+  border-bottom: 1px solid var(--divider);
+}
+.rule-site {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.rule-note {
+  grid-column: 1 / -1;
+  margin: -4px 0 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--warn);
+}
+.rule .select {
+  max-width: 160px;
+}
+.rule-del {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--ink-soft);
+  background: transparent;
+}
+.rule-del:hover {
+  color: var(--danger);
+}
+.rule-del:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: 1px;
+}
+.rule-del svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.rule-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.rule-add-way {
+  display: flex;
+  gap: 8px;
+}
+.rule-add-way .select {
+  min-width: 0;
+  flex: 1;
+}
+.rate-words {
+  font-weight: 700;
+  color: var(--ink);
+}
+.set-row--plain {
+  cursor: default;
+}
+.keys {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.keys li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.keys kbd {
+  padding: 1px 7px;
+  border: 1px solid var(--bar);
+  border-radius: 5px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+}
+.keys .keys-none {
+  color: var(--ink-soft);
+}
+
 /* The quiet setting of the system: nothing moves. */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1582,4 +1619,94 @@ html[data-theme="midnight"] .knob {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ── Connected through (1.2.1, popup.js drawThrough) ─────────────────────
+   The app's row under its card: what the switch connects through, and Change, which opens "Where
+   to". A row of the scroller like the others, a hairline under it, no fill of its own. */
+.through {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px calc(16px - var(--gutter)) 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+}
+.through-lead {
+  display: grid;
+  width: 22px;
+  flex: none;
+  place-items: center;
+}
+.through-lead svg.solid {
+  width: auto;
+  height: 17px;
+  fill: var(--digi);
+}
+.through-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.through-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--accent-ink);
+}
+.through-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.through-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.through-go svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: square;
+}
+.through:hover .through-go,
+.through:hover .through-name {
+  color: var(--digi);
+}
+.through:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: -2px;
+}
+/* Nothing to connect yet: the one way in, then the sign-in. */
+.start {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px calc(16px - var(--gutter)) 16px 16px;
+}
+/* "Where to": Add proxies and the paste field first. */
+.where-add {
+  padding-top: 14px;
+}
+/* One height for every view (1.2.1): the main view, "Where to" and Settings, as the app's window, so
+   nothing jumps when Change or the gear is pressed (openWhere and openSheet give the others its height). */
+#main {
+  height: 600px;
 }

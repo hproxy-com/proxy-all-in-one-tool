@@ -38,69 +38,6 @@ export function isBackground(v: unknown): v is Background {
   return typeof v === "string" && BACKGROUNDS.some(([b]) => b === v);
 }
 
-/* How the connection card shows a connection that is up. The first three
-   (Halo, Orbit, Aurora, 2026-09-23) were soft blurred light and did not work;
-   these are crisp, and each one means
-   something: where you appear (map), the page's own dots lit from the H
-   (dots), the state at a glance (blue card), a signal going out (rings), or
-   the route alone (line). ConnectionCard sets `data-look`; globals.css draws
-   each one under "Connected looks". */
-export type ConnectLook = "map" | "dots" | "card" | "rings" | "line";
-
-/** In the order Settings shows them, the default first: `[look, name, what it does]`.
-    Blue card leads: the plainest "you are connected" at a glance, it keeps
-    the card its usual size (the map adds a strip, which a phone feels), and
-    it carries the H. A final pick replaces this default. */
-export const CONNECT_LOOKS: readonly (readonly [ConnectLook, string, string])[] = [
-  ["card", "Blue card", "The whole card turns blue while you are connected."],
-  ["map", "Map", "The country you appear in lights up on a map of dots."],
-  ["dots", "Dots", "The card's dots light up around the H."],
-  ["rings", "Rings", "Thin rings go out from the H."],
-  ["line", "Line", "Only the route lights up."],
-];
-
-export const DEFAULT_CONNECT_LOOK: ConnectLook = "card";
-
-export function isConnectLook(v: unknown): v is ConnectLook {
-  return typeof v === "string" && CONNECT_LOOKS.some(([l]) => l === v);
-}
-
-/** The browser preview shows a look without saving it: `?look=map|dots|card|rings|line`. */
-export function previewConnectLook(search: string): ConnectLook | null {
-  const l = new URLSearchParams(search).get("look");
-  return isConnectLook(l) ? l : null;
-}
-
-/* The H in the middle of the route (2026-09-24): an on and off button of its
-   own, or the card reshaped around it, instead of a sign that only lights up.
-   The H is a second way to connect: pressing it does what the switch at the
-   top of the card does, and that switch stays exactly as it is.
-   - button: the H is a big button, like a VPN's connect button.
-   - switch: the route is a switch: the H slides from this computer to the exit.
-   - small: the H as it was before, a small round sign that lights up.
-   With button and switch, the card also takes the H's corners while connected.
-   ConnectionCard draws them; globals.css, "The H in the middle". */
-export type HubStyle = "button" | "switch" | "small";
-
-/** In the order Settings shows them, the default first: `[style, name, what it does]`. */
-export const HUB_STYLES: readonly (readonly [HubStyle, string, string])[] = [
-  ["button", "Button", "A big button in the middle: press it to connect."],
-  ["switch", "Switch", "The line is a switch: the H slides from this computer to the exit."],
-  ["small", "Small", "A small sign that lights up; the switch sits in the corner."],
-];
-
-export const DEFAULT_HUB_STYLE: HubStyle = "button";
-
-export function isHubStyle(v: unknown): v is HubStyle {
-  return typeof v === "string" && HUB_STYLES.some(([h]) => h === v);
-}
-
-/** The browser preview shows an H without saving it: `?hub=button|switch|small`. */
-export function previewHubStyle(search: string): HubStyle | null {
-  const h = new URLSearchParams(search).get("hub");
-  return isHubStyle(h) ? h : null;
-}
-
 /** The crisp backgrounds: drawn on the pure white surface (styles/connect-designs.css). */
 const CRISP: readonly Background[] = ["blueprint", "band", "rings", "diagonal", "dotgrid"];
 
@@ -111,36 +48,6 @@ export function lookAttributes(bg: Background): { surface: "soft" | "paper" | "c
   if (CRISP.includes(bg)) return { surface: "clean", art: bg };
   if (bg === "picture") return { surface: "soft", art: "picture" };
   return { surface: "soft" };
-}
-
-/* The Connect page as a whole: the same pieces (ConnectionCard.tsx) laid out
-   six ways, chosen in Settings, "Connect page"; Mix (the phone app's look,
-   components/connect/mix/) is the first.
-   Card is the page as it was, kept exactly; the others are new beside it.
-   ConnectPanel.tsx picks the layout, ConnectDesigns.tsx draws the new ones,
-   styles/connect-designs.css styles them. */
-export type ConnectDesign = "mix" | "card" | "hero" | "map" | "bar" | "split";
-
-/** In the order Settings shows them: `[design, name, what it is]`. */
-export const CONNECT_DESIGNS: readonly (readonly [ConnectDesign, string, string])[] = [
-  ["mix", "Mix", "The phone app's look: the map over the page, the switch in the middle."],
-  ["card", "Card", "The connection on the left, where to go on the right."],
-  ["hero", "Hero", "One column, like a VPN app: the big H in the middle."],
-  ["map", "Map", "A world map across the top with your exit lit."],
-  ["bar", "Bar", "One line on top; your proxies get the most room."],
-  ["split", "Split", "A blue panel on the left carries the connection."],
-];
-
-export const DEFAULT_CONNECT_DESIGN: ConnectDesign = "mix";
-
-export function isConnectDesign(v: unknown): v is ConnectDesign {
-  return typeof v === "string" && CONNECT_DESIGNS.some(([d]) => d === v);
-}
-
-/** The browser preview shows a design without saving it: `?design=mix|card|hero|map|bar|split`. */
-export function previewConnectDesign(search: string): ConnectDesign | null {
-  const d = new URLSearchParams(search).get("design");
-  return isConnectDesign(d) ? d : null;
 }
 
 const PICTURE_KEY = "hproxy-checker-background-picture";

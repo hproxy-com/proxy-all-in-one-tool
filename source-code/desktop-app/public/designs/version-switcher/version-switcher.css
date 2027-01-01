@@ -1,0 +1,93 @@
+/* ============================================================
+   VERSION SWITCHER  ·  version-switcher.css
+   One canonical copy, kept with the design tools; a project's copy is made by install.mjs and never edited.
+   The panel, the corner letters and the Off strips are solid orange, the tool's own colour, never a design's. Solid
+   colours only, nothing see-through; small even corners, no pills. Every class starts with "vs-", every attribute with
+   "data-vs-".
+   ============================================================ */
+
+/* each section shows one version, the one marked data-vs-shown (by the page for the plain link, by the script for a
+   pick), or none while it is Off (data-vs-off): then a slim orange strip holds its place and the section's own box gives
+   up its room, so the page closes up as it would without it. In a layer and important, so no rule of a page can show a
+   hidden version or the strip by mistake. The section holds its corner letter (a page's own position rule wins over
+   this one). */
+@layer version-switcher {
+  [data-vs-section] > [data-vs-variant]:not([data-vs-shown]) { display: none !important; }
+  [data-vs-section] { position: relative; }
+  [data-vs-section][data-vs-off] > [data-vs-variant] { display: none !important; }
+  [data-vs-section]:not([data-vs-off]) > .vs-strip { display: none !important; }
+  [data-vs-section][data-vs-off] > .vs-strip { display: flex !important; }
+  /* two rows for one place (data-vs-place): the other row's letters are right there in the panel, no strip */
+  [data-vs-section][data-vs-place][data-vs-off] > .vs-strip { display: none !important; }
+  [data-vs-section][data-vs-off] > .vs-tag { display: none !important; }
+  [data-vs-section][data-vs-off] { min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+}
+
+/* a link with picks (version-switcher-boot.js): the sections wait unseen until the script has shown their picks */
+html[data-vs-wait] [data-vs-section] { visibility: hidden; }
+
+/* the letter on each section's corner: which version is on */
+.vs-tag { position: absolute; z-index: 20; top: 18px; left: 18px; display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 8px; border-radius: 8px; background: #ea580c; color: #ffffff; font: 800 14px/1 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
+
+/* the strip where an Off section sits, its label and "off" */
+.vs-strip { align-items: center; height: 30px; margin: 0; padding: 0 14px; background: #ea580c; color: #ffffff; font: 800 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: normal; text-transform: none; }
+
+/* the panel, fixed in the lower right corner; folded, only its button shows. Above everything a page draws (2026-12-12:
+   the support chat's bubble, z-index 2147483601 on every brand since 2026-12-07, covered the panel's last rows a few
+   seconds after the page opened): the highest z-index there is */
+.vs-panel { position: fixed; z-index: 2147483647; right: 16px; bottom: 16px; font: 600 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: normal; text-align: left; color: #ffffff; }
+/* data-side="left": the lower left corner, for a page whose lower right corner is under review (a chat window) */
+.vs-panel.vs-left { right: auto; left: 16px; }
+.vs-panel *, .vs-panel *::before, .vs-panel *::after { box-sizing: border-box; }
+.vs-toggle { display: inline-flex; align-items: center; height: 46px; padding: 0 20px; border: 0; border-radius: 12px; background: #ea580c; color: #ffffff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.vs-body { display: none; width: 356px; max-height: calc(100vh - 32px); overflow: auto; padding: 14px 14px 12px; border-radius: 14px; background: #ea580c; }
+.vs-panel[data-open] .vs-toggle { display: none; }
+.vs-panel[data-open] .vs-body { display: block; }
+.vs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; font-size: 14px; }
+.vs-head b { font-weight: 800; }
+.vs-fold, .vs-foot button { display: inline-flex; align-items: center; padding: 5px 10px; border: 1.5px solid #ffffff; border-radius: 8px; background: #ea580c; color: #ffffff; font: inherit; font-size: 12px; font-weight: 800; line-height: 1.2; cursor: pointer; }
+.vs-fold:hover, .vs-foot button:hover { background: #c2410c; }
+
+/* one row per section: its name (the version that is on under it), then its letters and its Off (they wrap past seven).
+   A row never changes shape when a letter is pressed (2026-12-12: a long version name used to squeeze the letters onto a second line, and the panel, held
+   at the bottom, pushed every row above up 44px, then back on the next press): the letters keep a column of their own
+   at their own width, so only their count wraps them; a long name is cut with "…" (the whole name on hover); the
+   name's line is held even while empty. selftest.mjs presses every button and fails on a move of one pixel. */
+.vs-list { list-style: none; margin: 0; padding: 0; }
+.vs-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 0; padding: 7px 0; border-top: 1px solid #fdba74; }
+.vs-name { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+/* under the label: the name of the version that is on ("Not on the page" while it is off) */
+.vs-pick { display: block; min-height: 16px; margin-top: 2px; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; color: #ffedd5; }
+.vs-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 236px; }
+.vs-btns button { width: 30px; height: 30px; padding: 0; border: 1.5px solid #ffffff; border-radius: 8px; background: #ea580c; color: #ffffff; font: 800 13px/1 ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+.vs-btns button.vs-off { width: auto; padding: 0 9px; font: 800 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.vs-btns button:hover { background: #c2410c; }
+.vs-btns button[aria-pressed="true"] { background: #ffffff; color: #c2410c; }
+.vs-panel button:focus-visible { outline: 2px solid #1c1917; outline-offset: 2px; }
+
+/* the foot: copy the combination (the panel carries no page links) */
+.vs-foot { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #fdba74; }
+
+/* a phone (2026-12-12): the panel spans the width when open and leaves at
+   least half the screen to the page; each row is its label and the version that is on, on one line, its letters under
+   it at a finger's size (40px); the corner letters sit closer to the edge */
+@media (max-width: 720px) {
+  .vs-panel { left: 12px; right: 12px; bottom: 12px; display: flex; justify-content: flex-end; }
+  .vs-panel.vs-left { left: 12px; right: 12px; justify-content: flex-start; }
+  .vs-body { width: 100%; max-height: 50vh; }
+  .vs-list li { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0; }
+  .vs-name { display: flex; align-items: baseline; gap: 8px; }
+  .vs-pick { flex: 1 1 auto; min-width: 0; margin-top: 0; }
+  .vs-btns { justify-content: flex-start; gap: 6px; max-width: none; }
+  .vs-btns button { width: 40px; height: 40px; font-size: 15px; }
+  .vs-btns button.vs-off { padding: 0 14px; font-size: 13px; }
+  .vs-fold, .vs-foot button { min-height: 36px; padding: 0 14px; }
+  .vs-tag { top: 12px; left: 12px; }
+}
+
+/* printed: none of the tool (in the layer, so it beats the strip's own important rule above) */
+@media print {
+  @layer version-switcher {
+    .vs-panel, .vs-tag, [data-vs-section][data-vs-off] > .vs-strip { display: none !important; }
+  }
+}

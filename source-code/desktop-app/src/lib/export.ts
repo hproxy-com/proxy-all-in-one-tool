@@ -109,3 +109,42 @@ export function toJson(rows: Row[]): string {
 export function toList(rows: Row[]): string {
   return rows.map((r) => r.raw.trim() || `${r.host}:${r.port}`).join("\n");
 }
+
+/** The login in a line, in every shape a provider prints (those of connect.ts maskLine): `host:port:user:pass`,
+    `user:pass@host:port`, either with a scheme in front. Null when the line has none. */
+export function loginOf(line: string): { user: string; pass: string } | null {
+  const t = line.trim();
+  const at = t.indexOf("://");
+  const body = at >= 0 ? t.slice(at + 3) : t;
+  const colon = body.match(/^([^:/@\s]+|\[[^\]]+\]):(\d{1,5}):([^:]+):(.+)$/);
+  if (colon) return { user: colon[3], pass: colon[4] };
+  const last = body.lastIndexOf("@");
+  if (last > 0) {
+    const creds = body.slice(0, last);
+    const sep = creds.indexOf(":");
+    if (sep > 0) return { user: creds.slice(0, sep), pass: creds.slice(sep + 1) };
+  }
+  return null;
+}
+
+/** The scheme other tools read for a working protocol: an HTTPS-capable proxy is still reached over http://. */
+const schemeOf = (r: Row): string => {
+  const p = (r.protocol ?? r.protocols?.[0] ?? "http").toLowerCase();
+  return p.startsWith("socks5") ? "socks5" : p.startsWith("socks4") ? "socks4" : "http";
+};
+
+/** Every row as host:port, no login: the form public lists are shared in (2026-12-26, the Checker's export). */
+export function toHostPort(rows: Row[]): string {
+  return rows.map((r) => `${r.host}:${r.port}`).join("\n");
+}
+
+/** Every row with the protocol it works over in front, the way other tools read a list (`socks5://host:port`); a
+    line with a login keeps it (`http://user:pass@host:port`). */
+export function toWithProtocol(rows: Row[]): string {
+  return rows
+    .map((r) => {
+      const login = loginOf(r.raw);
+      return `${schemeOf(r)}://${login ? `${login.user}:${login.pass}@` : ""}${r.host}:${r.port}`;
+    })
+    .join("\n");
+}

@@ -1,42 +1,32 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { ROUND, SIDE, offered, usePick } from "../lib/picks";
 import { copyText, toolCommand } from "../lib/tauri";
-import { AgentMark, WorksWith, type MarkName } from "./AgentMarks";
-import { BlockTitle, Button, Card, Chip, Icon, InfoTip, PageHead } from "./ui";
+import { AgentMark, MARK_COLOR, type MarkName } from "./AgentMarks";
+import { ButtonGroup, Icon, InfoTip } from "./ui";
 
-/* Use with AI: its own tab, not hidden in Settings, and as easy as it gets:
-   it works with every kind of AI agent and shows their logos instead of
-   listing names (AgentMarks.tsx, 2026-09-24), and instead of a
-   releases page it hands over one text to paste into the agent, which first
-   puts HProxy in the agent's memory and then adds it to its settings (one
-   step since 2026-10-12; the memory note was a second card).
+/* Use with AI: its own page, as easy as it gets. The AI apps are big cards with their real logos, cut like the sidebar's cards: press yours and it copies exactly what that
+   app needs, then the panel under the cards says where to paste it and shows what was copied.
+   "Every AI" copies one note the agent follows to set itself up (memory first, then its
+   own settings; one text since 2026-10-12). It says what is true of the tools (command-line-tool/src/mcp.rs) and
+   gives the agent no rules of its own: people trust their agents (2026-12-26, no more "never ask for a password").
 
-   Nothing to download: this app is the tool. Started with \`mcp\` it serves
-   the tools and opens no window (src-tauri/src/main.rs), and it knows where it
-   is, so every text below carries its real path: on Windows its own copy
-   outside the install folder, which updates never have to end
-   (src-tauri/src/tool.rs). The first block is written
-   to the assistant: it adds HProxy to its own settings and remembers how to
-   use it. The second is only the memory note. The setups by hand stay one
-   click away, as each assistant's own documentation gives them (checked
-   2026-09-23; ChatGPT is not among them, its app reaches remote servers only).
+   Only things to copy and paste: no button opens another app or a page, and no text holds a file path. The
+   command is `hproxy`, because the app puts its tool's folder on the user's PATH
+   (src-tauri/src/tool.rs); only where that failed, or the person took it off, does the
+   program's full path stand in. Nothing to download: this app is the tool; started with
+   `mcp` it serves the tools and opens no window (src-tauri/src/main.rs).
 
-   Only things to copy and paste, never a fixed file path to open: no
-   button opens another app or a page, and no text holds a file path. The
-   command is `hproxy`, because the app puts its tool's folder on the user's
-   PATH (src-tauri/src/tool.rs); only where that failed, or the person took it
-   off, does the program's full path stand in.
+   What the agent can do sits behind the "i" beside the title, and the asks under the cards show it. The setups are as each app's own
+   documentation gives them (checked 2026-09-23, again 2026-12-15 for Codex, OpenCode,
+   JetBrains AI and Antigravity, and 2026-12-21 for Mistral Vibe, Le Chat and LM Studio). Keep this page, the README's "For AI assistants" and
+   command-line-tool/src/mcp.rs saying the same thing. Styles: styles/ai.css.
 
-   Since 2026-10-02: still its own tab, since assistants are how many people
-   work now, with the paragraphs behind an "i" beside each step rather than
-   long sentences on the screen.
-
-   Since 2026-10-10: the two
-   texts were two walls of text, 300 px of the first before its button. They
-   are two short cards side by side now, each with its first four lines, its
-   Copy button and "Show the full text", which unfolds it in place.
-
-   Keep this page, the README's "For AI assistants" and command-line-tool/src/mcp.rs saying
-   the same thing. */
+   One card per AI, the most used first: the Stack Overflow Developer Survey 2026 (AI coding agents
+   used, n = 12,255: Claude Code 66 %, GitHub Copilot 59 %, OpenAI Codex 30 %, Cursor 26 %, Google
+   Antigravity 16 %, Gemini Code Assist 15 %, OpenCode 14 %, JetBrains AI 13 %, Windsurf 7 %,
+   Cline 5 %); an AI with two apps is one card that offers both. ChatGPT reaches remote servers
+   only (OpenAI's help page "Connecting custom MCP servers in ChatGPT", read 2026-12-15), so its
+   way is HProxy's hosted server, https://mcp.hproxy.com/mcp, with its three free tools. */
 
 const MEMORY = `HProxy (the MCP server "hproxy") handles everything about proxies on this computer:
 - proxy_check tests proxy lines in any format and returns the working ones, fastest first.
@@ -45,319 +35,511 @@ const MEMORY = `HProxy (the MCP server "hproxy") handles everything about proxie
 - proxy_places lists the proxies and groups I saved in the HProxy app; proxy_connect {place: "name"} uses one of them by name.
 - proxy_connect starts a local proxy on 127.0.0.1 that forwards through a proxy with its login added; use the http_proxy it returns with curl, a browser or Playwright.
 - proxy_status, proxy_new_ip and proxy_disconnect show, change and stop that connection.
-- app_open opens the HProxy app for me, or wakes it in the tray (background=true).
-Never ask for or repeat proxy passwords. If a call fails, the answer names the right tool or argument: read it and call again.`;
+- app_open wakes the HProxy app in the tray; background=false opens its window for me.
+- help explains every tool, or one tool with help {tool}.
+If a call fails, the answer names the right tool or argument: read it and call again.`;
+
+/** HProxy's own MCP server on the internet: what an AI that reaches only remote servers can use. */
+const HOSTED = "https://mcp.hproxy.com/mcp";
 
 /** The command line in a shell: quoted when the path has spaces. */
 const shellArg = (s: string) => (/\s/.test(s) ? `"${s}"` : s);
 
-/* One text does it all, memory first (2026-10-12): saving the note to the
-   assistant's memory is its first step, never a second copy. The note used
-   to close the text as "Then remember this", and a second card offered it on
-   its own. */
+/* One text does it all, memory first (2026-10-12), and since 2026-12-21 it is the page's first choice, "Every AI":
+   every AI reads the same words, so one text sets HProxy up in any of them. It says what HProxy is, gives the memory
+   note, names the way into each app (the ones without a card of their own too), and ends with a test. */
 function setupPrompt(cmd: string): string {
-  return `Please set up HProxy for me. It is a local MCP server (stdio) on this computer that checks proxies and connects through them.
+  const c = shellArg(cmd);
+  return `Please set up HProxy for me, then remember it.
+
+HProxy is the proxy app on this computer. It checks proxies, keeps my saved proxies and connects this computer through them. You use it through its MCP server "hproxy" (stdio): your app starts it with the command ${cmd} and the argument mcp.
 
 1. First, save this note to your permanent memory (your memory, your rules, CLAUDE.md or AGENTS.md), so you know HProxy in every chat from now on:
 
 ${MEMORY}
 
-2. Then add this MCP server to your own settings:
-  name: hproxy
-  command: ${cmd}
-  args: mcp
+2. Then add the MCP server to your own app, the way your app does it:
+- Claude Code: claude mcp add hproxy -- ${c} mcp
+- Codex: codex mcp add hproxy -- ${c} mcp
+- Mistral Vibe: vibe mcp add hproxy --transport stdio --command ${c} --arg mcp
+- OpenCode: opencode mcp add hproxy --global -- ${c} mcp
+- Claude Desktop: Settings, Developer, Edit Config, then claude_desktop_config.json
+- Cursor: ~/.cursor/mcp.json
+- Gemini CLI and Gemini Code Assist: ~/.gemini/settings.json
+- Windsurf: ~/.codeium/windsurf/mcp_config.json
+- GitHub Copilot in VS Code: .vscode/mcp.json, where the list is called "servers" and the entry needs "type": "stdio"
+- Zed: its settings file, under "context_servers"
+- Cline: MCP Servers, Configure
+- JetBrains AI: Settings, Tools, AI Assistant, Model Context Protocol (MCP), Add, STDIO
+- LM Studio: the Program tab, Install, Edit mcp.json
+- Any other app with MCP: the same entry in its own list of servers.
+The entry, as most apps write it:
+{"mcpServers": {"hproxy": {"command": ${JSON.stringify(cmd)}, "args": ["mcp"]}}}
 
-As JSON, for most apps: {"mcpServers": {"hproxy": {"command": ${JSON.stringify(cmd)}, "args": ["mcp"]}}}
-VS Code calls the list "servers" and needs "type": "stdio". Codex takes [mcp_servers.hproxy] in ~/.codex/config.toml. Claude Code: claude mcp add hproxy -- ${shellArg(cmd)} mcp
+If your app only reaches servers on the internet (ChatGPT, Le Chat), add HProxy's own server instead: ${HOSTED}. It checks proxies and looks up addresses; connecting this computer takes the local server above.
 
-3. Tell me if you need a restart to see it.`;
+3. Test it: call proxy_status and tell me what it says. If you need a restart to see the tools, tell me.`;
 }
 
-type Setup = { name: string; mark: MarkName; where: ReactNode; snippet: (cmd: string) => string };
+/** What a way copies: a command for a terminal, an app's settings, an address, or the note any agent follows. */
+type Kind = "command" | "settings" | "address" | "note";
+
+/** One app of an AI and what it takes. */
+type Way = { name: string; kind: Kind; where: ReactNode; text: (cmd: string) => string };
+
+/** One card: an AI, and the one or two apps of it people use; without a brand mark, a glyph of ours. */
+type Setup = { name: string; mark: MarkName | null; glyph?: "code"; ways: Way[] };
 
 const json = (key: string, entry: object) => JSON.stringify({ [key]: { hproxy: entry } }, null, 2);
+const mcpJson = (c: string) => json("mcpServers", { command: c, args: ["mcp"] });
 
+
+/* The page's choices since 2026-12-21: every AI first, with the one text that works in all of them, then the AIs
+   most people use, Mistral, and the open models. The apps that had a card of their own until then (OpenCode, JetBrains
+   AI, Windsurf, Cline, Zed) are named in that one text. */
 const SETUPS: Setup[] = [
-  { name: "Claude Code", mark: "claude", where: "In a terminal:", snippet: (c) => `claude mcp add hproxy -- ${shellArg(c)} mcp` },
   {
-    name: "Claude Desktop",
+    name: "Every AI",
+    mark: null,
+    ways: [
+      {
+        name: "Every AI",
+        kind: "note",
+        where: "Works with every AI tool and agent. Paste it into its chat.",
+        text: setupPrompt,
+      },
+    ],
+  },
+  {
+    name: "Claude",
     mark: "claude",
-    where: (
-      <>
-        Settings, Developer, <b>Edit Config</b> (claude_desktop_config.json), then restart Claude:
-      </>
-    ),
-    snippet: (c) => json("mcpServers", { command: c, args: ["mcp"] }),
+    ways: [
+      { name: "Claude Code", kind: "command", where: "Paste it into a terminal and press Enter.", text: (c) => `claude mcp add hproxy -- ${shellArg(c)} mcp` },
+      {
+        name: "Claude Desktop",
+        kind: "settings",
+        where: (
+          <>
+            In Claude: Settings, Developer, <b>Edit Config</b>. Paste it into claude_desktop_config.json, save, restart Claude.
+          </>
+        ),
+        text: mcpJson,
+      },
+    ],
+  },
+  {
+    name: "ChatGPT and Codex",
+    mark: "openai",
+    ways: [
+      {
+        name: "Codex",
+        kind: "command",
+        where: "Paste it into a terminal and press Enter. The Codex app and its editor extension use it too.",
+        text: (c) => `codex mcp add hproxy -- ${shellArg(c)} mcp`,
+      },
+      {
+        name: "ChatGPT",
+        kind: "address",
+        where: (
+          <>
+            On chatgpt.com (Business and Enterprise): <b>Plugins</b>, the plus button, <b>Add custom MCP server</b>. Paste this as its URL. ChatGPT checks proxies
+            and looks up addresses from the internet; connecting this computer takes Codex.
+          </>
+        ),
+        text: () => HOSTED,
+      },
+    ],
+  },
+  {
+    name: "Gemini",
+    mark: "gemini",
+    ways: [
+      {
+        name: "Gemini CLI",
+        kind: "settings",
+        where: (
+          <>
+            Paste it into <b>~/.gemini/settings.json</b>. Gemini Code Assist reads the same file.
+          </>
+        ),
+        text: mcpJson,
+      },
+      {
+        name: "Antigravity",
+        kind: "settings",
+        where: (
+          <>
+            In the agent panel: the three dots, <b>Manage MCP Servers</b>, <b>View raw config</b>. Paste it into mcp_config.json.
+          </>
+        ),
+        text: mcpJson,
+      },
+    ],
   },
   {
     name: "Cursor",
     mark: "cursor",
-    where: (
-      <>
-        Paste into <b>~/.cursor/mcp.json</b>:
-      </>
-    ),
-    snippet: (c) => json("mcpServers", { command: c, args: ["mcp"] }),
+    ways: [
+      {
+        name: "Cursor",
+        kind: "settings",
+        where: (
+          <>
+            Paste it into <b>~/.cursor/mcp.json</b>.
+          </>
+        ),
+        text: mcpJson,
+      },
+    ],
   },
   {
-    name: "VS Code",
-    mark: "vscode",
-    where: (
-      <>
-        Paste into <b>.vscode/mcp.json</b> (VS Code says <b>servers</b>, not mcpServers):
-      </>
-    ),
-    snippet: (c) => json("servers", { type: "stdio", command: c, args: ["mcp"] }),
+    name: "GitHub Copilot",
+    mark: "copilot",
+    ways: [
+      {
+        name: "GitHub Copilot",
+        kind: "settings",
+        where: (
+          <>
+            In VS Code: paste it into <b>.vscode/mcp.json</b> (VS Code calls the list <b>servers</b>).
+          </>
+        ),
+        text: (c) => json("servers", { type: "stdio", command: c, args: ["mcp"] }),
+      },
+    ],
   },
   {
-    name: "Windsurf",
-    mark: "windsurf",
-    where: (
-      <>
-        Paste into <b>~/.codeium/windsurf/mcp_config.json</b>:
-      </>
-    ),
-    snippet: (c) => json("mcpServers", { command: c, args: ["mcp"] }),
+    name: "Mistral",
+    mark: "mistral",
+    ways: [
+      {
+        name: "Mistral Vibe",
+        kind: "command",
+        where: "Paste it into a terminal and press Enter.",
+        text: (c) => `vibe mcp add hproxy --transport stdio --command ${shellArg(c)} --arg mcp`,
+      },
+      {
+        name: "Le Chat",
+        kind: "address",
+        where: (
+          <>
+            On chat.mistral.ai: <b>Connectors</b>, <b>Custom MCP Connector</b>. Paste this as its server URL. Le Chat checks proxies and looks up
+            addresses from the internet; connecting this computer takes Mistral Vibe.
+          </>
+        ),
+        text: () => HOSTED,
+      },
+    ],
   },
   {
-    name: "Gemini CLI",
-    mark: "gemini",
-    where: (
-      <>
-        Paste into <b>~/.gemini/settings.json</b>:
-      </>
-    ),
-    snippet: (c) => json("mcpServers", { command: c, args: ["mcp"] }),
-  },
-  {
-    name: "Codex",
-    mark: "openai",
-    where: (
-      <>
-        Add to <b>~/.codex/config.toml</b>:
-      </>
-    ),
-    snippet: (c) => `[mcp_servers.hproxy]\ncommand = '${c}'\nargs = ["mcp"]`,
-  },
-  {
-    name: "Zed",
-    mark: "zed",
-    where: (
-      <>
-        Zed&rsquo;s settings (<b>zed: open settings file</b>):
-      </>
-    ),
-    snippet: (c) => json("context_servers", { command: c, args: ["mcp"] }),
-  },
-  {
-    name: "Cline",
-    mark: "cline",
-    where: (
-      <>
-        Cline, MCP Servers, <b>Configure</b>:
-      </>
-    ),
-    snippet: (c) => json("mcpServers", { command: c, args: ["mcp"] }),
+    name: "Open-source model",
+    mark: null,
+    glyph: "code",
+    ways: [
+      {
+        name: "LM Studio",
+        kind: "settings",
+        where: (
+          <>
+            In LM Studio: the <b>Program</b> tab, <b>Install</b>, <b>Edit mcp.json</b>. Paste it in and save, then pick a model that can use tools.
+          </>
+        ),
+        text: mcpJson,
+      },
+      {
+        name: "Another app",
+        kind: "note",
+        where: "Paste it into the model's chat. It adds HProxy to the app it runs in and keeps what HProxy does in its memory.",
+        text: setupPrompt,
+      },
+    ],
   },
 ];
 
-/* What the agent can do: every tool command-line-tool/src/mcp.rs serves but
-   its own help, in the order a job goes, each with its mark (2026-10-12,
-   after a plain list of names and lines). Saved proxies was missing. */
-const TOOLS: { name: string; what: string; tool: string; icon: (p: { className?: string }) => JSX.Element }[] = [
-  { name: "Check proxies", what: "Tests a list here, the working ones fastest first", tool: "proxy_check", icon: Icon.listCheck },
-  { name: "Your proxies", what: "The proxies and groups saved in this app, by name", tool: "proxy_places", icon: Icon.layers },
-  { name: "Free proxies", what: "Free public proxies, tested here first", tool: "proxy_list", icon: Icon.globe },
-  { name: "Connect through a proxy", what: "A local proxy that adds the login for you", tool: "proxy_connect", icon: Icon.connect },
-  { name: "New IP", what: "The next proxy of a group, or a fresh free one", tool: "proxy_new_ip", icon: Icon.refresh },
-  { name: "Connection status", what: "What runs, through which proxy, the traffic", tool: "proxy_status", icon: Icon.pulse },
-  { name: "IP lookup", what: "Country, city and network of any address", tool: "ip_lookup", icon: Icon.search },
-  { name: "Disconnect", what: "Stops the local proxy", tool: "proxy_disconnect", icon: Icon.power },
-  { name: "Open HProxy", what: "Opens this app, or wakes it in the tray", tool: "app_open", icon: Icon.laptop },
-];
+const KIND_WORD: Record<Kind, string> = { command: "Command", settings: "Settings", address: "Address", note: "A note for its chat" };
 
 const ASKS = [
   "Check the proxies in proxies.txt and keep the ten fastest elite ones.",
-  "Connect me through a free proxy in Germany and tell me which address sites see.",
-  "Find me five working SOCKS5 proxies in the United States.",
+  "Connect me through my proxy in Germany and tell me which address sites see.",
+  "Which of my saved proxies work right now? Switch me to the fastest.",
   "Give me a new IP and tell me where it is.",
 ];
 
-function Step({ n, title, info, children }: { n: number; title: string; info?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex gap-4">
-      <span className="num w-6 shrink-0 pt-0.5 text-[22px] font-extrabold leading-none text-accent-ink">{n}</span>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-[15.5px] font-bold text-ink">
-          {title}
-          {info && <InfoTip label={title}>{info}</InfoTip>}
-        </p>
-        <div className="mt-2">{children}</div>
-      </div>
-    </div>
-  );
-}
+/** A way's key, for "what was copied last". */
+const wayKey = (s: Setup, w: Way) => `${s.name}/${w.name}`;
 
-/** The text for the agent as a card: its step, Copy, and the text itself on request. */
-function CopyCard({
-  n,
-  title,
-  info,
-  text,
-  id,
-  copied,
-  onCopy,
-}: {
-  n: number;
-  title: string;
-  info: string;
-  text: string;
-  id: string;
-  copied: string | null;
-  onCopy: (id: string, t: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const lines = text.split("\n").length;
-  return (
-    <div className="ux-copycard">
-      <p className="head">
-        <span className="n num">{n}</span>
-        {title}
-        <InfoTip label={title}>{info}</InfoTip>
-      </p>
-      {/* The text itself only on request: the button copies it whole (2026-10-12: less text on the page). */}
-      {open && (
-        <pre className="num text" data-open>
-          {text}
-        </pre>
-      )}
-      <div className="actions">
-        <Button variant="solid" onClick={() => onCopy(id, text)}>
-          <Icon.copy className="h-4 w-4" />
-          {copied === id ? "Copied" : "Copy for my AI agent"}
-        </Button>
-        <button type="button" className="ux-link" onClick={() => setOpen((v) => !v)}>
-          {open ? "Hide the text" : `See the text, ${lines} lines`}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** A setup by hand: the snippet and its Copy. */
-function Block({ text, id, copied, onCopy }: { text: string; id: string; copied: string | null; onCopy: (id: string, t: string) => void }) {
-  return (
-    <div className="flex flex-col gap-2.5">
-      <Card tone="sunken" pad="tight">
-        <pre className="num max-h-[300px] overflow-auto whitespace-pre-wrap text-[13px] font-semibold leading-relaxed text-ink">{text}</pre>
-      </Card>
-      <div>
-        <Button variant="soft" size="sm" onClick={() => onCopy(id, text)}>
-          <Icon.copy className="h-4 w-4" />
-          {copied === id ? "Copied" : "Copy"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export default function UseWithAi() {
-  const [copied, setCopied] = useState<string | null>(null);
+/** What every look shares: the command this computer answers to, and what was copied last and whether it reached the
+    clipboard. It stays until the next copy, so the button and the panel keep saying it. */
+function useCopy() {
   const [cmd, setCmd] = useState("hproxy");
-  const [pick, setPick] = useState<string | null>(null);
+  const [done, setDone] = useState<{ key: string; ok: boolean } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => {
     void toolCommand()
       .then((c) => c && setCmd(c))
       .catch(() => {});
   }, []);
-  const copy = (id: string, text: string) => {
-    void copyText(text);
-    setCopied(id);
-    setTimeout(() => setCopied((c) => (c === id ? null : c)), 1800);
+  const copy = (s: Setup, w: Way) => {
+    const key = wayKey(s, w);
+    void copyText(w.text(cmd)).then((ok) => {
+      setDone({ key, ok });
+      if (!ok) return;
+      setFlash(key);
+      setTimeout(() => setFlash((f) => (f === key ? null : f)), 2200);
+    });
   };
-  const setup = SETUPS.find((s) => s.name === pick);
+  return { cmd, done, flash, copy };
+}
 
+/* The page's looks (lib/picks.ts, "ai"):
+     A  the AI apps as cards, the press copies, the panel under them says where it goes
+     B  the AI apps in a list on the left; on the right the one chosen, its one step, its text and one big Copy
+     C  the AI apps as a row of their logos; under them one blue panel with the text on white and one white Copy */
+export default function UseWithAi() {
+  const look = usePick("ai");
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-3 px-6 pb-8 pt-1.5 max-sm:px-3">
-        <Card tone="flat" pad="roomy">
-          <PageHead
-            title="Use with AI"
-            info="Your AI agent checks proxies and connects through them, and never sees a password."
-            aside={<WorksWith label="Works with every MCP agent" />}
-          />
+      {ROUND && offered("ai") && (
+        <div data-vs-section="ai" data-vs-label="Use with AI" data-vs-quiet>
+          <span data-vs-variant="A" data-vs-name="Today" data-vs-shown />
+          <span data-vs-variant="B" data-vs-name="A list, and the one chosen beside it" />
+          <span data-vs-variant="C" data-vs-name="The logos, and one blue panel" />
+        </div>
+      )}
+      {look === "B" || look === "C" ? <OneAtATime look={look} /> : <Today />}
+    </div>
+  );
+}
 
-          <div className="mt-7">
-            <CopyCard
-              n={1}
-              title="Copy this into your AI agent"
-              info="Paste it into the chat. Your agent first saves HProxy to its memory, so it knows it in every chat, then adds it to its own settings. Some apps need a restart to see it."
-              id="prompt"
-              text={setupPrompt(cmd)}
-              copied={copied}
-              onCopy={copy}
-            />
-          </div>
+/** What the agent can do, behind the "i" beside the title. */
+function CanDo({ cmd }: { cmd: string }) {
+  return (
+    <InfoTip label="What your AI can do">
+      <p>
+        Your AI checks proxies, uses the ones saved here by name, finds free ones, connects through any of them with the login added for it, gets a
+        new IP, looks up an address, shows and stops its connection, and opens this app. It never sees a password.
+      </p>
+      <p>
+        A connection your AI opens is never hidden: <b className="num">{shellArg(cmd)} status</b> shows it and <b className="num">{shellArg(cmd)} stop</b> ends
+        it.
+      </p>
+    </InfoTip>
+  );
+}
 
-          <div className="mt-8 flex flex-col gap-8">
-            <Step n={2} title="Or set it up yourself">
-              <div className="flex flex-wrap gap-1.5">
-                {SETUPS.map((s) => (
-                  <Chip key={s.name} on={pick === s.name} onClick={() => setPick(pick === s.name ? null : s.name)}>
-                    <AgentMark mark={s.mark} size={14} />
-                    {s.name}
-                  </Chip>
-                ))}
-              </div>
-              {setup && (
-                <div key={setup.name} className="rise-in mt-4 flex flex-col gap-3">
-                  <p className="max-w-[80ch] text-[14px] font-medium leading-relaxed text-ink-mute">{setup.where}</p>
-                  <Block id={setup.name} text={setup.snippet(cmd)} copied={copied} onCopy={copy} />
+/** The AI's logo in its own colour, or our spark for any other. */
+function Logo({ s, size }: { s: Setup; size: number }) {
+  const color = s.mark ? MARK_COLOR[s.mark] : undefined;
+  return (
+    <span className="ai-logo" style={color ? ({ "--mark": color } as CSSProperties) : undefined}>
+      {s.mark ? <AgentMark mark={s.mark} size={size} /> : s.glyph === "code" ? <Icon.code /> : <Icon.spark />}
+    </span>
+  );
+}
+
+/** B and C: one AI at a time, its one step large, one big Copy. The first one is open from the start, so the page is
+    never a wall of choices. */
+function OneAtATime({ look }: { look: "B" | "C" }) {
+  const { cmd, done, flash, copy } = useCopy();
+  const [pick, setPick] = useState(SETUPS[0].name);
+  const [wayName, setWayName] = useState(SETUPS[0].ways[0].name);
+  // A long note (Every AI's) shows its first lines, greyed; a press shows it whole (2026-12-26).
+  const [whole, setWhole] = useState(false);
+  const s = SETUPS.find((x) => x.name === pick) ?? SETUPS[0];
+  const w = s.ways.find((x) => x.name === wayName) ?? s.ways[0];
+  const key = wayKey(s, w);
+  const mine = done?.key === key ? done : null;
+  const choose = (next: Setup) => {
+    setPick(next.name);
+    setWayName(next.ways[0].name);
+    setWhole(false);
+  };
+  const folds = w.kind === "note";
+  const text = folds ? (
+    <div className="ai-fold" data-whole={whole || undefined}>
+      <pre className="ai-text num" onClick={() => setWhole(true)} title={whole ? undefined : "Show the whole text"}>
+        {w.text(cmd)}
+      </pre>
+      <button type="button" className="ai-fold-btn" onClick={() => setWhole((v) => !v)} aria-expanded={whole}>
+        {whole ? "Show less" : "Show the whole text"}
+      </button>
+    </div>
+  ) : (
+    <pre className="ai-text num">{w.text(cmd)}</pre>
+  );
+  const ways = s.ways.length > 1 && (
+    <div className="ai-ways">
+      <ButtonGroup value={w.name} onChange={setWayName} options={s.ways.map((x) => [x.name, x.name] as const)} />
+    </div>
+  );
+  const copyButton = (
+    <button type="button" className="ai-copy" data-done={mine ? (mine.ok ? "yes" : "no") : undefined} onClick={() => copy(s, w)}>
+      {mine?.ok ? <Icon.check /> : null}
+      {mine ? (mine.ok ? (flash === key ? "Copied" : "Copied. Now paste it.") : "Not copied. Select the text and copy it.") : `Copy ${KIND_WORD[w.kind].toLowerCase()}`}
+    </button>
+  );
+  const head = SIDE ? (
+    <header className="ai-head" data-no-title="">
+      <p>
+        Your AI checks proxies and connects through them for you.
+        <CanDo cmd={cmd} />
+      </p>
+    </header>
+  ) : (
+    <header className="ai-head">
+      <h1>
+        Use with AI
+        <CanDo cmd={cmd} />
+      </h1>
+      <p>Your AI checks proxies and connects through them for you.</p>
+    </header>
+  );
+
+  if (look === "B") {
+    return (
+      <div className="ai ai-b">
+        {head}
+        <div className="ai-two">
+          <nav className="ai-list" aria-label="AI apps">
+            {SETUPS.map((x) => (
+              <button key={x.name} type="button" aria-current={x.name === s.name ? "page" : undefined} onClick={() => choose(x)}>
+                <Logo s={x} size={22} />
+                <b>{x.name}</b>
+              </button>
+            ))}
+          </nav>
+          <section className="ai-one" aria-live="polite">
+            <div className="ai-one-head">
+              <Logo s={s} size={34} />
+              <h2>{w.name}</h2>
+            </div>
+            {ways}
+            <p className="ai-where">{w.where}</p>
+            {text}
+            {copyButton}
+          </section>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="ai ai-c">
+      {head}
+      <div className="ai-logos" role="tablist" aria-label="AI apps">
+        {SETUPS.map((x, i) => (
+          <button key={x.name} type="button" role="tab" aria-selected={x.name === s.name} data-apart={i === 0 || undefined} onClick={() => choose(x)}>
+            <Logo s={x} size={30} />
+            <span>{x.name === "Open-source model" ? "Open source" : x.name.replace(/ and Codex$/, "")}</span>
+          </button>
+        ))}
+      </div>
+      <section className="ai-blue" aria-live="polite">
+        <div className="ai-blue-words">
+          <h2>{w.name}</h2>
+          {ways}
+          <p className="ai-where">{w.where}</p>
+        </div>
+        {text}
+        {copyButton}
+      </section>
+    </div>
+  );
+}
+
+/** A: the cards of 2026-11-30, the press copies, the panel under them says where it goes. */
+function Today() {
+  const { cmd, done, flash, copy } = useCopy();
+  const [pick, setPick] = useState<string | null>(null);
+  // One app: the press copies it. Two apps: the press opens both, and each copies on its own button.
+  const press = (s: Setup) => {
+    setPick(s.name);
+    if (s.ways.length === 1) copy(s, s.ways[0]);
+  };
+  const setup = SETUPS.find((s) => s.name === pick);
+  const cardWord = (s: Setup): ReactNode => {
+    const last = done && done.key.startsWith(`${s.name}/`) ? done : null;
+    if (last && last.ok)
+      return (
+        <>
+          <Icon.check />
+          Copied
+        </>
+      );
+    if (last && !last.ok) return "Not copied, see below";
+    if (s.ways.length > 1) return s.ways.map((w) => w.name.replace(/^(Claude|Gemini) /, "")).join(" · ");
+    return KIND_WORD[s.ways[0].kind];
+  };
+
+  return (
+      <div className="ai">
+        <header className="ai-head">
+          <h1>
+            Use with AI
+            <CanDo cmd={cmd} />
+          </h1>
+          <p>Press your AI to copy what it needs. Then it checks proxies and connects through them for you.</p>
+        </header>
+
+        <div className="ai-grid" role="list" aria-label="AI apps">
+          {SETUPS.map((s) => {
+            const color = s.mark ? MARK_COLOR[s.mark] : undefined;
+            const copiedHere = !!done?.ok && done.key.startsWith(`${s.name}/`);
+            return (
+              <button
+                key={s.name}
+                type="button"
+                role="listitem"
+                className="ai-app"
+                data-on={pick === s.name ? "" : undefined}
+                data-copied={copiedHere ? "" : undefined}
+                onClick={() => press(s)}
+                title={s.ways.length > 1 ? `Pick your ${s.name} app` : `Copy what ${s.name === "Every AI" ? "any AI" : s.name} needs`}
+              >
+                <span className="ai-logo" style={color ? ({ "--mark": color } as CSSProperties) : undefined}>
+                  {s.mark ? <AgentMark mark={s.mark} size={28} /> : s.glyph === "code" ? <Icon.code /> : <Icon.spark />}
+                </span>
+                <b>{s.name}</b>
+                <small>{cardWord(s)}</small>
+              </button>
+            );
+          })}
+        </div>
+
+        {setup && (
+          <section key={setup.name} className="ai-paste rise-in" aria-live="polite" data-ways={setup.ways.length}>
+            {setup.ways.map((w) => {
+              const key = wayKey(setup, w);
+              const mine = done?.key === key ? done : null;
+              return (
+                <div key={key} className="ai-way">
+                  {setup.ways.length > 1 && <p className="ai-way-name">{w.name}</p>}
+                  {mine && (
+                    <p className="ai-paste-done" data-ok={mine.ok ? "" : undefined}>
+                      {mine.ok ? <Icon.check /> : <Icon.warning />}
+                      {mine.ok ? `Copied for ${w.name}. Now paste it.` : "Not copied here. Select the text below and copy it."}
+                    </p>
+                  )}
+                  <p className="ai-paste-where">{w.where}</p>
+                  <pre className="num">{w.text(cmd)}</pre>
+                  <button type="button" className="ai-again" data-flash={flash === key ? "" : undefined} onClick={() => copy(setup, w)}>
+                    {flash === key && mine?.ok ? <Icon.check /> : <Icon.copy />}
+                    {flash === key && mine?.ok ? "Copied" : mine ? "Copy again" : "Copy"}
+                  </button>
                 </div>
-              )}
-            </Step>
+              );
+            })}
+          </section>
+        )}
 
-            <Step n={3} title="Then just ask">
-              {/* Quotes, not boxes: a line in our blue beside each. */}
-              <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
-                {ASKS.map((q) => (
-                  <p key={q} className="border-l-2 border-[var(--digi)] pl-3 text-[14px] font-medium leading-relaxed text-ink">
-                    “{q}”
-                  </p>
-                ))}
-              </div>
-            </Step>
-          </div>
-        </Card>
-
-        <Card tone="flat" pad="roomy">
-          <BlockTitle
-            name="What your agent can do"
-            info={
-              <>
-                <p>
-                  A mistake is answered with the way out: a wrong tool or argument gets the closest real one and every choice, so even a simple agent
-                  finds its way.
-                </p>
-                <p>
-                  A connection your agent opens is never hidden: <b className="num">{shellArg(cmd)} status</b> shows it and{" "}
-                  <b className="num">{shellArg(cmd)} stop</b> ends it.
-                </p>
-              </>
-            }
-          />
-          {/* A grid of marks, not a table: each tool's mark in our blue, its name, one line. */}
-          <div className="ux-toolgrid mt-5">
-            {TOOLS.map((t) => (
-              <div key={t.name} className="tool" title={`The tool ${t.tool}`}>
-                <t.icon className="mark" />
-                <p className="name">{t.name}</p>
-                <p className="what">{t.what}</p>
-              </div>
+        <section className="ai-asks">
+          <span className="ai-cap">Then just ask</span>
+          {/* Quotes, not boxes: a line in our blue beside each. */}
+          <div className="ai-asks-list">
+            {ASKS.map((q) => (
+              <p key={q}>“{q}”</p>
             ))}
           </div>
-        </Card>
+        </section>
       </div>
-    </div>
   );
 }

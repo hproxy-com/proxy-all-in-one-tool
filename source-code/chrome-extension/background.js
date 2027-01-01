@@ -6,18 +6,20 @@
 // keeps working after the popup is gone and survives MV3 worker recycling:
 // state is mirrored to chrome.storage.local and read back on wake.
 //
-// Two connection modes:
-//   • "vpn" — free exits from the public pool. Every exit is TESTED before
-//             any page goes through it (findWorkingExit), and when one dies
-//             mid-browse it is checked first, then replaced by the next exit
-//             that passes the same test.
-//   • "pin" — a proxy the person chose: their own, or an HProxy plan line.
-//             Logins are answered from memory in onAuthRequired. A pin is
-//             never moved automatically. One that stops answering is noticed,
-//             and the kill switch decides what pages do meanwhile.
+// One connection mode, "pin": a proxy the person chose, their own or an HProxy
+// plan line. Logins are answered from memory in onAuthRequired. A pin moves
+// to the next saved one only when Settings says so. One that stops answering
+// is noticed, and the kill switch decides what pages do meanwhile.
+//
+// Free proxies are gone since 1.1.0: the extension is the connector for your own proxies.
+// A copy that updates while on one goes back to the direct connection once
+// (retireFreeSession) and the popup says why.
 //
 // The engine does the IP intelligence; this worker does the browser plumbing.
 
+// Crash reports first, so a crash in anything loaded after it is caught too
+// (crash.js: HPROXY_CRASH; on unless switched off in Settings).
+importScripts("crash.js");
 // The last days of saved proxies, read as the popup reads them (expiry.js:
 // HPROXY_EXPIRY). A classic worker loads it this way, at the top.
 importScripts("expiry.js");
@@ -25,61 +27,56 @@ importScripts("expiry.js");
 importScripts("usage.js");
 // Why a proxy failed, by its name (failure.js, HPROXY_FAILURE).
 importScripts("failure.js");
-// Which sites use the proxy (sites.js, HPROXY_SITES).
+// A site read the way a person writes it (sites.js, HPROXY_SITES), and which way each site goes
+// (routes.js, HPROXY_ROUTES, 1.2.0).
 importScripts("sites.js");
+importScripts("routes.js");
+// The optional HProxy account: plans, and the copy of the saved list (account.js, HPROXY_ACCOUNT, 1.2.0).
+importScripts("account.js");
+// What a saved proxy is, and the computer app's ways of adding and keeping them (places.js, HPROXY_PLACES).
+importScripts("places.js");
+const PLACES = self.HPROXY_PLACES;
+const ROUTES = self.HPROXY_ROUTES;
+const ACCOUNT = self.HPROXY_ACCOUNT;
 
 const API = "https://hproxy.com";
 const SESSION_KEY = "hproxy_session";
 
-/* The test every free exit must pass before traffic moves to it, and the
-   check a failing exit gets before it is replaced.
+/* The test a proxy must pass before traffic moves to it, and the check one
+   that stops answering gets.
 
    probe.hproxy.com sits behind Cloudflare with a certificate every browser
    trusts, and it is NOT on the bypass list, so this request crosses the
    proxy. It passes only when Chrome itself accepted the certificate, which
-   is exactly what a proxy that re-signs HTTPS cannot fake.
-
-   Why the test exists (measured 2026-09-23 in Chrome for Testing, 30 exits
-   in the order the pool ranks them): 2 worked. 25 re-signed HTTPS with a
-   forged certificate ("None, LLC", Dallas) and 3 refused HTTPS outright.
-   The engine counts all 28 as alive because its own check accepts any
-   certificate. Without this test, Quick Connect handed people a red
-   "Your connection is not private" page on every site. */
+   is exactly what a proxy that re-signs HTTPS cannot fake (measured
+   2026-09-23: 25 of 30 public proxies forged the certificate). */
 const PROBE_URL = "https://probe.hproxy.com/api/free-proxy/echo";
 const PROBE_HOST = "probe.hproxy.com";
 const PROBE_TIMEOUT_MS = 5000;
 
-/* How far one Quick Connect, New IP or automatic heal searches. */
-const MAX_EXITS_PER_SEARCH = 12;
-/* Candidates come from /api/vpn/pool: the same ranking /api/vpn/next walks,
-   50 per request and cached at the edge, so one search costs our server one
-   request instead of one per exit tried. */
-const POOL_BATCH = 50;
-const POOL_TTL_MS = 3 * 60 * 1000;
-/* An exit that failed the test is not offered again for this long. */
-const BAD_EXIT_TTL_MS = 30 * 60 * 1000;
-const RECENT_MAX = 12; // exits New IP will not hand back
+/* The lanes (1.0.7): up to four of the person's own proxies are tested at
+   once, each through its own name for the same echo (one nginx server, the
+   monorepo's deploy/nginx/probe.hproxy.com.conf; DNS proxied like probe). One
+   PAC script sends each name through a different proxy (testConfigMany)
+   while pages stay where they are; a PAC script sees only the host of an
+   https address, so the names must differ. The classic name is always the
+   first lane: were the other three ever gone, a list would be tested one
+   proxy at a time again, as before 1.0.7. */
+const PROBE_LANES = [PROBE_HOST, "probe2.hproxy.com", "probe3.hproxy.com", "probe4.hproxy.com"];
 
-/* A dying exit fails a burst of requests at once: one check per burst. */
+/* A proxy that stops answering fails a burst of requests at once: one check per burst. */
 const FAILOVER_DEBOUNCE_MS = 1500;
-/* Automatic heals in a row that found nothing. Then the worker stops trying
-   on its own, the badge turns red, and the next move is the person's. */
-const MAX_FAILED_HEALS = 3;
 
-const POOL_KEY_PREFIX = "hproxy_pool:";
-const BAD_EXITS_KEY = "hproxy_bad_exits";
 const OWN_ORIGIN = `chrome-extension://${chrome.runtime.id}`;
 
 // ── In-memory state (rebuilt from storage on wake) ──────────────────────────
-let failoverTimer = null;
-let failedHeals = 0;
-/* A connect, New IP or heal is running. Errors seen meanwhile belong to the
-   search itself and never start another one. */
+/* A connect, New IP or test is running. Errors seen meanwhile belong to it
+   and never start another one. */
 let busy = false;
-/* The free exit a probe is testing right now. A 407 from it means it is not
-   a free exit: refused, never shown to the person as a login box. */
+/* The proxy a probe is testing right now (pinFind). Its 407 is answered from
+   the login under test, never shown to the person as a login box. */
 let testingHost = null;
-/* Disconnect stops a running search between two exits. */
+/* Disconnect stops a running search between two tries. */
 let stopRequested = false;
 let probeAbort = null;
 
@@ -102,17 +99,18 @@ function serial(task) {
   /* A connection change starts: a recheck still waiting on the proxy in use
      stops at once, so its answer can never be read as the new proxy's. */
   stopRecheck();
-  // Every change of the proxy setting is written with the sites rule, so it waits for that.
+  // Every change of the proxy setting is written with the rules (routes), so it waits for them.
   const run = queue.then(
-    () => sitesRead.then(task),
-    () => sitesRead.then(task),
+    () => routesRead.then(task),
+    () => routesRead.then(task),
   );
   queue = run.catch(() => {});
   run.finally(() => (queued -= 1)).catch(() => {});
   return run;
 }
-/* What the running task is doing, for the popup: "search" (free exits are
-   being tested) or "test" (a proxy of their own is being tried). */
+/* What the running task is doing, for the popup: "search" (the next proxy of
+   a group is being tried, ownNewIp), "test" (a proxy of their own is being
+   tried) or "list" (a list is being tested). */
 let busyWith = null;
 
 // ── Login cache (the reason authenticated proxies do not time out) ──────────
@@ -123,13 +121,18 @@ let busyWith = null;
 // So the active proxy's login lives here, answered
 // synchronously; storage is read at most once per cold wake.
 let activeCreds = null; // { username, password } of the active proxy, or null
-let activeMode = null; // "vpn" | "pin" | null
+let activeMode = null; // "pin" | null
+/* Where the connected proxy asks for its login (routes.js addressOf): only it ever gets activeCreds.
+   Since 1.2.0 a rule can send a site through another proxy, which must never be handed this one's
+   password. */
+let activeAddress = null;
 let hydrated = false;
 let hydration = null; // shared promise: N queued challenges, ONE storage read
 
 function hydrate() {
   if (!hydration) {
-    hydration = loadSession().then((s) => {
+    // The rules' own logins (routeLogins) are read with the rules, before any answer.
+    hydration = Promise.all([loadSession(), routesRead]).then(([s]) => {
       if (!hydrated) remember(s);
     });
   }
@@ -139,11 +142,134 @@ function hydrate() {
 /** Memory follows the session: called on connect, disconnect and wake. */
 function remember(session) {
   activeMode = session?.mode || null;
+  activeAddress = session?.proxy ? ROUTES.addressOf(session.proxy) : null;
+  routeRefused.clear();
   activeCreds = session?.proxy?.username
     ? { username: session.proxy.username, password: session.proxy.password || "" }
     : null;
   hydrated = true;
   hydration = Promise.resolve();
+}
+
+/* ── The login Chrome keeps for a proxy address (1.0.7) ──────────────────
+   Measured 2026-11-10 (Chrome for Testing, one gateway, users a and b): Chrome
+   keeps the login an address accepted and sends it again by itself, on every
+   new tunnel, until Chrome restarts. Connected as a, then as b, every request
+   still went out as a and the gateway never asked for b: sessions of one
+   gateway could not be switched at all.
+
+   What clears it, measured the same day: chrome.browsingData.remove with
+   `cookies`, limited to the proxy's origin and to the time since its first
+   login there. Chrome forgets that login and closes its idle connections
+   (they were made with it); the next request is asked for a login again and
+   gets the one wanted. Afterwards every request went out as b, Google's open
+   HTTP/2 tunnel included, while a transfer running at that moment finished
+   as a. Limited to the time, nothing older is touched; without it, Chrome
+   took every cookie of the gateway's site (all of hproxy.com for
+   gate.hproxy.com). The cookies of that site newer than the time go with it
+   all the same, so they are read before and set back after (forgetLogins).
+
+   The record: the login each address was given last, and since when it has
+   had one. Written where every login goes out (onAuthRequired), kept in local
+   storage and emptied when Chrome starts (onStartup), as Chrome's own memory
+   is; an update of the extension keeps both. */
+const LOGINS_KEY = "hproxy_logins_held";
+let loginsHeld = null; // chromeAddress -> { user, since }, read once per wake
+let loginsQueue = Promise.resolve();
+
+/** Change the record, one change at a time; `fn` returns false to leave it unwritten. */
+function changeLogins(fn) {
+  const next = loginsQueue.then(async () => {
+    if (!loginsHeld) loginsHeld = (await chrome.storage.local.get(LOGINS_KEY))?.[LOGINS_KEY] || {};
+    if ((await fn(loginsHeld)) !== false) await chrome.storage.local.set({ [LOGINS_KEY]: loginsHeld });
+    return loginsHeld;
+  });
+  loginsQueue = next.catch(() => {});
+  return next;
+}
+
+/** A login went out to a proxy (onAuthRequired, after its answer): Chrome keeps it for the address. */
+function noteAnswered(challenger, login) {
+  if (!challenger?.host || !login?.username) return;
+  const address = PLACES.chromeAddressOf(challenger);
+  const user = String(login.username);
+  void changeLogins((held) => {
+    const was = held[address];
+    if (was?.user === user) return false;
+    // The earliest time stays: what Chrome keeps for the address is never older than it.
+    held[address] = { user, since: was?.since ?? Date.now() - 1000 };
+  }).catch(() => {});
+}
+
+/** The login Chrome keeps for this proxy's address, as far as this extension gave it: { user, since } or null. */
+async function heldLoginAt(proxy) {
+  try {
+    return (await changeLogins(() => false))[PLACES.chromeAddressOf(proxy)] || null;
+  } catch {
+    return null;
+  }
+}
+
+/* The cookies a forget may take: those of the gateway's own site. Read wider than that site (its
+   last two names: provider.co.uk is read as co.uk) and only the ones that went missing are set
+   back. An IPv6 gateway has no site of its own to read. */
+function cookieDomainOf(host) {
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h.includes(":")) return null;
+  if (/^\d+(\.\d+){3}$/.test(h)) return h;
+  return h.split(".").slice(-2).join(".");
+}
+const cookieId = (c) => [c.storeId, c.domain, c.path, c.name, JSON.stringify(c.partitionKey || null)].join("|");
+async function cookiesOf(domains) {
+  if (!chrome.cookies?.getAll || !domains.length) return [];
+  const all = (await Promise.all(domains.map((domain) => chrome.cookies.getAll({ domain }).catch(() => [])))).flat();
+  return [...new Map(all.map((c) => [cookieId(c), c])).values()];
+}
+/** A cookie read before, set back exactly as it was (cookies.set takes it this way). */
+function cookieBack(c) {
+  const host = c.domain.replace(/^\./, "");
+  const back = { url: `${c.secure ? "https" : "http"}://${host}${c.path || "/"}`, name: c.name, value: c.value, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, storeId: c.storeId };
+  if (!c.hostOnly) back.domain = c.domain;
+  if (!c.session && c.expirationDate) back.expirationDate = c.expirationDate;
+  if (c.partitionKey) back.partitionKey = c.partitionKey;
+  return back;
+}
+
+/** Chrome forgets the logins it keeps for these proxies' addresses (above). False when this
+    Chrome cannot: then a connection there says so, as before (describe, firstLogin). */
+async function forgetLogins(proxies) {
+  if (!chrome.browsingData?.remove) return false;
+  const held = await changeLogins(() => false);
+  const addresses = [...new Set(proxies.map((p) => PLACES.chromeAddressOf(p)))].filter((a) => held[a]);
+  if (!addresses.length) return true;
+  const since = Math.min(...addresses.map((a) => held[a].since || 0));
+  // The records forgotten here: one written meanwhile (a login answered during the clear) stays.
+  const cleared = Object.fromEntries(addresses.map((a) => [a, held[a]]));
+  const domains = [...new Set(proxies.map((p) => cookieDomainOf(p.host)).filter(Boolean))];
+  const before = await cookiesOf(domains);
+  try {
+    await chrome.browsingData.remove({ since, origins: addresses.flatMap((a) => [`http://${a}`, `https://${a}`]) }, { cookies: true });
+  } catch {
+    return false;
+  }
+  // The site's cookies that went with it come back as they were; only the logins stay forgotten.
+  const after = new Set((await cookiesOf(domains)).map(cookieId));
+  await Promise.all(before.filter((c) => !after.has(cookieId(c))).map((c) => chrome.cookies.set(cookieBack(c)).catch(() => null)));
+  await changeLogins((h) => {
+    for (const a of addresses) if (h[a] === cleared[a]) delete h[a];
+  });
+  return true;
+}
+
+/** Before a login goes to an address where Chrome keeps another one: forgotten first. A proxy
+    without a login counts as another one too (Chrome would send the kept login to it). */
+async function makeRoomFor(proxies) {
+  const held = await changeLogins(() => false).catch(() => ({}));
+  const other = proxies.filter((p) => {
+    const kept = held[PLACES.chromeAddressOf(p)];
+    return !!kept && kept.user !== String(p.username || "");
+  });
+  return other.length ? forgetLogins(other) : true;
 }
 
 /* Requests that already got the login once. Chrome asks again for the SAME
@@ -154,13 +280,22 @@ function remember(session) {
    cancelled without sending the password again, until they reconnect. */
 const answeredAuth = new Set();
 let loginRefused = false;
+/* That refusal in the proxy's own words when it gave them (failure.js ofLoginRefusal: HProxy's gateway names an old
+   password and when it changed, 2026-12-14), "" when it gave none. */
+let loginRefusedWhy = "";
+/* A rule's own proxy that refused the login we sent (1.2.0): never sent again until the next
+   connection or a change of the rules. */
+const routeRefused = new Set();
 /* What Chrome said about the probe running now (net::ERR_...), and why the last
    probe failed, by its name: null when it answered or nothing could be named. */
 let probeSaid = null;
 let lastFailure = null;
 /* A proxy of the person's own under test (pinFind): its login, answered once
-   from memory while only the probe goes through it, and whether it refused. */
+   from memory while only the probe goes through it, and whether it refused.
+   `testingPort`, when set, narrows the login to that port of the host: one
+   gateway host can serve two addresses, one of them the proxy in use (1.0.7). */
 let testingCreds = null;
+let testingPort = null;
 let testLoginRefused = false;
 
 /* This browser's own public addresses, learned before a proxy is switched
@@ -198,15 +333,6 @@ async function learnRealIps() {
   }
 }
 
-async function isOwnAddress(ip) {
-  try {
-    const o = await chrome.storage.session.get(REAL_IPS_KEY);
-    return Array.isArray(o?.[REAL_IPS_KEY]) && o[REAL_IPS_KEY].includes(ip);
-  } catch {
-    return false;
-  }
-}
-
 /* Tell an open popup that something changed, instead of it asking every
    few seconds. No popup open is the normal case and not an error. */
 function notifyStatus() {
@@ -222,7 +348,8 @@ function loadSession() {
   return new Promise((r) => chrome.storage.local.get(SESSION_KEY, (o) => r(o?.[SESSION_KEY] || null)));
 }
 function saveSession(s) {
-  return new Promise((r) => chrome.storage.local.set({ [SESSION_KEY]: s }, () => r()));
+  // Save data follows every change of the session (round 5, applySaveData).
+  return new Promise((r) => chrome.storage.local.set({ [SESSION_KEY]: s }, () => r())).then(() => void applySaveData(s));
 }
 
 // ── chrome.proxy plumbing ───────────────────────────────────────────────────
@@ -231,15 +358,72 @@ function schemeFor(s) {
   return SCHEMES[String(s || "").toLowerCase()] || "http";
 }
 
-// Fixed-server config for one proxy. We BYPASS hproxy.com (+ loopback) so the
-// extension's own control-plane calls (/api/vpn/pool, /api/vpn/report, /v1/*)
-// always go DIRECT: that is what lets a heal fetch fresh exits even while the
-// current one is dead.
+/* ── Which way each site goes (routes.js, 1.2.0) ───────────────────────
+   The rules are read at the worker's start (`serial` waits for them), carried over once from the
+   sites rule of 1.0.7 to 1.1.0 (its key stays, so an older version still finds its own). Every proxy
+   setting below is written from them: the connection, a proxy under test, a list's four lanes.
+   Until 1.1.0 three builders wrote their own and sites.js a fourth, and a test sent the sites that
+   skip the proxy through it while it ran. */
+const SITES_KEY = "hproxy_sites";
+const ROUTES_KEY = "hproxy_routes";
+let routes = { rest: ROUTES.VIA_PROXY, rules: [] };
+/* The rules as they go now: each rule's saved proxy looked up in the saved list (a lost one goes
+   through the connected proxy), and the logins those proxies need, by address. */
+let resolvedRoutes = ROUTES.resolve(routes, () => null);
+let routeLogins = new Map();
+/* Where the rules' own proxies are: a challenge from one of them is never answered with the
+   connected proxy's login, also when the rule's proxy has none saved. */
+let routeAddresses = new Set();
+/* Sites whose rule names a proxy at the connected proxy's address with another login: they go
+   through the connected proxy instead (Chrome keeps one login per address), and the popup says so. */
+let routeClashes = [];
+async function resolveRoutes(main = null) {
+  const list = (await chrome.storage.local.get(SAVED_KEY))?.[SAVED_KEY] || [];
+  let resolved = ROUTES.resolve(routes, (key) => PLACES.findSaved(list, key));
+  const clashes = ROUTES.clashes(resolved, main);
+  if (clashes.length) {
+    const sites = new Set(clashes.map((c) => c.site));
+    resolved = { ...resolved, ways: resolved.ways.map((w) => (sites.has(w.site) ? { ...w, via: ROUTES.VIA_PROXY, proxy: null } : w)) };
+  }
+  resolvedRoutes = resolved;
+  routeClashes = clashes;
+  routeLogins = ROUTES.loginsOf(resolved);
+  routeAddresses = new Set(resolved.ways.filter((w) => w.proxy).map((w) => ROUTES.addressOf(w.proxy)));
+}
+const routesRead = chrome.storage.local
+  .get([ROUTES_KEY, SITES_KEY, SESSION_KEY])
+  .then(async (o) => {
+    if (o?.[ROUTES_KEY]) routes = ROUTES.normalize(o[ROUTES_KEY]);
+    else if (o?.[SITES_KEY]) {
+      routes = ROUTES.fromSites(o[SITES_KEY]);
+      await chrome.storage.local.set({ [ROUTES_KEY]: routes });
+    }
+    await resolveRoutes(o?.[SESSION_KEY]?.proxy || null);
+  })
+  .catch(() => {});
+
+/** What marks a script as this extension's, for this connection (inEffect). */
+function routesMark(proxy) {
+  return `HProxy routes, through ${ROUTES.hostPort(proxy)}`;
+}
+/* mandatory: an error in the script blocks traffic instead of silently going direct. */
+function pacConfig(data) {
+  return { mode: "pac_script", pacScript: { data, mandatory: true } };
+}
+
+/* The setting for a connection. With no rule (every site through the proxy, the common case) it is
+   Chrome's plain fixed-server setting; with rules, the script. Either way hproxy.com and this machine
+   go DIRECT (ROUTES.ALWAYS_DIRECT), so the extension's own calls (/api/ip, /v1/app/*) work while the
+   proxy in use is dead.
+
+   ⚠️ The wildcard `*.hproxy.com` is deliberately NOT bypassed (2026-08-02): probe.hproxy.com is
+   reached THROUGH the proxy, the only host that can answer what the world sees through it, and the
+   whole exit test depends on it.
+   🚨 If the control plane ever moves to a subdomain (api.hproxy.com and the like), that exact host
+   goes into ROUTES.ALWAYS_DIRECT and the bypass list here, or healing can no longer reach it. */
 function proxyConfig(proxy) {
-  if (siteRule.mode === "only") {
-    const way = `${pacWord(proxy.scheme)} ${hostPort(proxy)}`;
-    const data = HPROXY_SITES.onlyScript(pacMark(proxy), way, siteRule.sites, PROBE_HOST);
-    return { mode: "pac_script", pacScript: { data, mandatory: true } };
+  if (!ROUTES.isPlain(routes)) {
+    return pacConfig(ROUTES.script({ mark: routesMark(proxy), main: proxy, resolved: resolvedRoutes, through: PROBE_HOST }));
   }
   return {
     mode: "fixed_servers",
@@ -249,80 +433,60 @@ function proxyConfig(proxy) {
         host: proxy.host,
         port: Number(proxy.port),
       },
-      /* ⚠️ The wildcard `*.hproxy.com` is deliberately GONE (2026-08-02).
-         Only the apex needs to skip the tunnel: the control plane lives
-         entirely at https://hproxy.com (/api/vpn/*, /api/v1/*), and that
-         bypass is what lets a heal fetch fresh exits while the current
-         one is dead.
-
-         Exempting every SUBDOMAIN as well was defensive and cost us the
-         only thing that can answer "what does the world see through this
-         proxy": a host on the far side of the tunnel. With the wildcard
-         gone, probe.hproxy.com is reached THROUGH the proxy and can
-         answer honestly. The whole exit test depends on it.
-
-         🚨 If the control plane ever moves to a subdomain (api.hproxy.com
-         and the like), that exact host must be added here AND in
-         testConfig, or healing can no longer reach it through a dead exit. */
-      bypassList: ["hproxy.com", "localhost", "127.0.0.1", "[::1]", ...(siteRule.mode === "except" ? HPROXY_SITES.bypassRules(siteRule.sites) : [])],
+      bypassList: ["hproxy.com", "localhost", "127.0.0.1", "[::1]"],
     },
   };
 }
 
-/* Which sites use the proxy, read at the worker's start (`serial` waits for it): the rule every
-   proxy setting of this extension is written with. The connection's own test always goes through
-   the proxy: a site named that covers it is left out, or a dead proxy would pass. */
-const SITES_KEY = "hproxy_sites";
-let siteRule = { mode: "all", sites: [] };
-const rememberSites = (saved) => {
-  const mode = saved?.mode === "except" || saved?.mode === "only" ? saved.mode : "all";
-  const { sites } = HPROXY_SITES.read(saved?.text);
-  siteRule = { mode, sites: sites.filter((site) => !HPROXY_SITES.covers(site, PROBE_HOST)) };
-};
-const sitesRead = chrome.storage.local.get(SITES_KEY).then((o) => rememberSites(o?.[SITES_KEY]), () => {});
-
-/** What marks the "only these" script as ours, for this proxy (inEffect). */
-function pacMark(proxy) {
-  return `HProxy sites, through ${hostPort(proxy)}`;
+/** The rules changed (Settings, "This site"): kept, and the connection follows at once. Two logins
+    at one address are refused here with the reason (routes.js clashes). */
+function setRoutes(next) {
+  return serial(async () => {
+    // A word that is no site is refused by name, never dropped in silence.
+    const wrong = (Array.isArray(next?.rules) ? next.rules : []).filter((r) => HPROXY_SITES.read(r?.site).sites.length !== 1).map((r) => String(r?.site ?? ""));
+    if (wrong.length) throw new Error(`Not a site: ${wrong.join(", ")}`);
+    const clean = ROUTES.normalize(next);
+    const list = (await chrome.storage.local.get(SAVED_KEY))?.[SAVED_KEY] || [];
+    const session = await loadSession();
+    const clash = ROUTES.clashes(ROUTES.resolve(clean, (key) => PLACES.findSaved(list, key)), session?.proxy || null)[0];
+    if (clash) throw new Error(`${clash.site}: ${clash.why}`);
+    routes = clean;
+    routeRefused.clear();
+    await chrome.storage.local.set({ [ROUTES_KEY]: routes });
+    await resolveRoutes(session?.proxy || null);
+    if (session && !session.ownAddress) await applyProxy(proxyConfig(session.proxy));
+    // Save data follows the rules too.
+    void applySaveData(session);
+    return { rest: routes.rest, rules: routes.rules };
+  });
 }
 
-function setSites(mode, text) {
-  return serial(async () => {
-    const { wrong } = HPROXY_SITES.read(text);
-    if (wrong.length) throw new Error(`Not a site: ${wrong.join(", ")}`);
-    const saved = { mode, text: String(text || "") };
-    await chrome.storage.local.set({ [SITES_KEY]: saved });
-    rememberSites(saved);
+/* The saved list changed (savedChange): a rule naming a proxy that was edited or removed follows.
+   Only when the way of a rule really changed, as a test's answers land in the list often. */
+function routesFollowSaved() {
+  if (!routes.rules.some((r) => r.via !== ROUTES.VIA_PROXY && r.via !== ROUTES.VIA_DIRECT)) return;
+  void serial(async () => {
+    const before = JSON.stringify(resolvedRoutes.ways);
     const session = await loadSession();
+    await resolveRoutes(session?.proxy || null);
+    if (JSON.stringify(resolvedRoutes.ways) === before) return;
     if (session && !session.ownAddress) await applyProxy(proxyConfig(session.proxy));
   });
 }
 
-function hostPort(p) {
-  const h = String(p.host);
-  return h.includes(":") ? `[${h}]:${p.port}` : `${h}:${p.port}`;
-}
-function pacWord(scheme) {
-  return scheme === "socks5" ? "SOCKS5" : scheme === "socks4" ? "SOCKS" : "PROXY";
+/* While a proxy is being tested, ONLY the probe goes through it. Everything else stays where it
+   was: on the proxy in use with its rules, or direct when nothing is connected yet. A test never
+   sends the person's pages through a proxy that has not passed, and New IP keeps them on the
+   working one until the next one has proven itself. */
+function testConfig(candidate, current) {
+  return pacConfig(ROUTES.script({ mark: "HProxy test", main: current, resolved: resolvedRoutes, lanes: [[PROBE_HOST, candidate]], through: PROBE_HOST }));
 }
 
-/* While a free exit is being tested, ONLY the probe goes through it.
-   Everything else stays where it was: on the current exit, or direct when
-   nothing is connected yet. A search never sends the person's own pages
-   through an exit that has not passed, and New IP keeps them on the working
-   exit until the next one has proven itself. `mandatory` means a PAC error
-   blocks traffic instead of silently going direct. */
-function testConfig(candidate, current) {
-  const test = `${pacWord(candidate.scheme)} ${hostPort(candidate)}`;
-  const rest = current ? `${pacWord(current.scheme)} ${hostPort(current)}` : "DIRECT";
-  const data = [
-    "function FindProxyForURL(url, host) {",
-    `  if (host === ${JSON.stringify(PROBE_HOST)}) return ${JSON.stringify(test)};`,
-    '  if (host === "hproxy.com" || host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") return "DIRECT";',
-    `  return ${JSON.stringify(rest)};`,
-    "}",
-  ].join("\n");
-  return { mode: "pac_script", pacScript: { data, mandatory: true } };
+/* The same, for a batch of the person's own proxies at once (testOwnBatch): lane i (PROBE_LANES)
+   goes through proxy i, and nothing else moves. */
+function testConfigMany(candidates, current) {
+  const lanes = candidates.map((c, i) => [PROBE_LANES[i], c]);
+  return pacConfig(ROUTES.script({ mark: "HProxy list test", main: current, resolved: resolvedRoutes, lanes, through: PROBE_HOST }));
 }
 
 function applyProxy(config) {
@@ -370,9 +534,9 @@ function sameHost(a, b) {
 
 /** Our fixed-server config for exactly this session's proxy is the one Chrome uses. */
 function inEffect(setting, session) {
-  // Only these sites: our script, naming this proxy.
+  // With rules: our script, naming this proxy.
   if (setting?.level === "controlled_by_this_extension" && setting.value?.mode === "pac_script") {
-    return !!setting.value.pacScript?.data?.startsWith(`// ${pacMark(session.proxy)}`);
+    return !!setting.value.pacScript?.data?.startsWith(`// ${routesMark(session.proxy)}`);
   }
   const p = setting?.value?.rules?.singleProxy;
   return (
@@ -467,18 +631,12 @@ async function probeExit(timeoutMs = PROBE_TIMEOUT_MS, { why = null, own = null 
     ctl.abort();
   }, timeoutMs);
   try {
-    const nonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const res = await fetch(`${PROBE_URL}?probe=${nonce}`, { cache: "no-store", credentials: "omit", signal: ctl.signal });
+    const res = await fetch(`${PROBE_URL}?probe=${nonce()}`, { cache: "no-store", credentials: "omit", signal: ctl.signal });
     if (!res.ok) {
       lastFailure = HPROXY_FAILURE.ofStatus(res.status);
       return null;
     }
-    const body = await res.json();
-    const ip = typeof body?.peer_ip === "string" && body.peer_ip ? body.peer_ip : null;
-    if (!ip) return null;
-    // XX is Cloudflare's "unknown", T1 its Tor exits: neither is a country.
-    const cc = String(body?.headers?.["cf-ipcountry"] || "").toUpperCase();
-    return { ip, country: /^[A-Z]{2}$/.test(cc) && cc !== "XX" && cc !== "T1" ? cc : "" };
+    return echoAnswer(await res.json());
   } catch {
     if (why) why.slow = ranOut;
     // Chrome reports the reason beside the failed request, a moment after it at most.
@@ -495,151 +653,296 @@ async function probe(timeoutMs = PROBE_TIMEOUT_MS) {
   return (await probeExit(timeoutMs))?.ip ?? null;
 }
 
-// ── The free pool ───────────────────────────────────────────────────────────
-async function fetchPool(country, protocol) {
-  const qs = new URLSearchParams({ limit: String(POOL_BATCH) });
-  if (country) qs.set("country", country);
-  if (protocol) qs.set("protocol", protocol);
+const nonce = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/* What our echo said: the address it saw the request come from and the
+   country Cloudflare places that address in ("" when it cannot say), or null. */
+function echoAnswer(body) {
+  const ip = typeof body?.peer_ip === "string" && body.peer_ip ? body.peer_ip : null;
+  if (!ip) return null;
+  // XX is Cloudflare's "unknown", T1 its Tor exits: neither is a country.
+  const cc = String(body?.headers?.["cf-ipcountry"] || "").toUpperCase();
+  return { ip, country: /^[A-Z]{2}$/.test(cc) && cc !== "XX" && cc !== "T1" ? cc : "" };
+}
+
+/* One proxy's test in a batch: the echo through `lane`, a name the batch's
+   PAC script sends through that proxy only. Null on anything but an answer: a
+   forged certificate, a refused tunnel, a dead or silent proxy, a block page,
+   its time running out, or the batch called off (`signal`). */
+async function probeLane(lane, signal, timeoutMs = PROBE_TIMEOUT_MS, timed = null) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 10_000);
+  const stop = () => ctl.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  // `timed.slow`: its own time ran out (a slow proxy), rather than a refusal or a stop.
+  const timer = setTimeout(() => {
+    if (timed) timed.slow = true;
+    stop();
+  }, timeoutMs);
   try {
-    const res = await fetch(`${API}/api/vpn/pool?${qs.toString()}`, { signal: ctl.signal });
-    if (!res.ok) throw new Error(`The free pool answered ${res.status}. Try again in a minute.`);
-    const data = await res.json();
-    return (Array.isArray(data?.proxies) ? data.proxies : [])
-      .filter((e) => e && typeof e.ip === "string" && Number(e.port) > 0)
-      .map((e) => ({ ip: e.ip, port: Number(e.port), protocols: e.protocols || [], country_code: e.country_code || "" }));
+    const res = await fetch(`https://${lane}/api/free-proxy/echo?probe=${nonce()}`, { cache: "no-store", credentials: "omit", signal: ctl.signal });
+    return res.ok ? echoAnswer(await res.json()) : null;
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
   }
 }
 
-/* The batch for one country, kept for a few minutes in session storage so
-   New IP and heals walk further down the same list instead of asking again. */
-async function poolFor(country, protocol) {
-  const key = `${POOL_KEY_PREFIX}${country}:${protocol}`;
+/* ── A list of the person's own proxies, tested (1.0.7) ──────────────────
+   A list pasted in the popup (1.1.0) or on the "Your proxies" page, its Test
+   all and a row's Check again (proxies.js), the computer app's PasteReview made
+   for the browser. Four at a time through the lanes; every lane is waited
+   for, and each answers its own line's login (laneLogins,
+   read in onAuthRequired by the lane name the request went to). A line is
+   tried in the protocols it can speak, one after another, as pinFind tries a
+   pasted one: HTTP first with a login (Chrome cannot log in to SOCKS). Every
+   line with its own login: two lines of one address never share a batch
+   (places.js, takeBatch), and the login Chrome keeps for an address is
+   forgotten before another one goes there (makeRoomFor). A line at the
+   address of the connection in use, with another login, is left out and said
+   (places.js, testPlan). Each batch goes through `serial`, so a connect
+   pressed meanwhile waits for one batch at most, never for the whole list. */
+const LIST_TEST_MS = 6000;
+const LIST_FIRST_LOGIN_MS = 12000;
+let laneLogins = new Map(); // lane name -> { username, password } or null
+let laneErrors = new Map(); // lane name -> what Chrome said (net::ERR_...)
+let laneRefused = new Set(); // lanes whose login the proxy refused
+let listRun = null; // { id, stop, ctl } while a list is tested
+const laneOf = (url) => {
   try {
-    const cached = (await chrome.storage.session.get(key))?.[key];
-    if (cached && Date.now() - cached.at < POOL_TTL_MS && Array.isArray(cached.exits)) return cached.exits;
-  } catch {
-    /* fetch below */
-  }
-  const exits = await fetchPool(country, protocol);
-  try {
-    await chrome.storage.session.set({ [key]: { at: Date.now(), exits } });
-  } catch {
-    /* works without the cache, just asks more often */
-  }
-  return exits;
-}
-
-async function badExits() {
-  try {
-    const marks = (await chrome.storage.session.get(BAD_EXITS_KEY))?.[BAD_EXITS_KEY] || {};
-    const now = Date.now();
-    return new Set(Object.keys(marks).filter((ip) => now - marks[ip] < BAD_EXIT_TTL_MS));
-  } catch {
-    return new Set();
-  }
-}
-async function markBad(ip) {
-  try {
-    const marks = (await chrome.storage.session.get(BAD_EXITS_KEY))?.[BAD_EXITS_KEY] || {};
-    const now = Date.now();
-    for (const k of Object.keys(marks)) if (now - marks[k] >= BAD_EXIT_TTL_MS) delete marks[k];
-    marks[ip] = now;
-    await chrome.storage.session.set({ [BAD_EXITS_KEY]: marks });
-  } catch {
-    /* it just gets tested again next time */
-  }
-}
-
-// chrome.proxy scheme for a pool exit. Free "https" proxies are HTTP proxies
-// that support CONNECT (HTTPS tunneling), NOT TLS-terminating proxies, so they
-// must use chrome scheme "http", never "https" (which would TLS-handshake the
-// proxy itself and fail). Prefer SOCKS5/4, which tunnel everything cleanly.
-function schemeForExit(exit, preferred) {
-  const protos = (exit.protocols || []).map((p) => String(p).toLowerCase());
-  const has = (p) => protos.includes(p);
-  if (preferred === "socks5" && has("socks5")) return "socks5";
-  if (preferred === "socks4" && has("socks4")) return "socks4";
-  if (preferred === "http") return "http";
-  if (has("socks5")) return "socks5";
-  if (has("socks4")) return "socks4";
-  return "http"; // http or https(CONNECT) → HTTP proxy protocol; tunnels HTTPS
-}
-
-/* Walk the pool until an exit passes the probe. Only the probe goes through
-   each candidate (testConfig). Returns { exit, proxy, seenAs } for the caller
-   to commit, or null; either way the caller owns putting a setting back. */
-async function findWorkingExit(want, current, skipIps) {
-  const exits = await poolFor(want.country || "", want.protocol || "");
-  const skip = new Set([...(skipIps || []), ...(await badExits())]);
-  if (current) skip.add(String(current.host));
-  let tried = 0;
-  for (const exit of exits) {
-    if (tried >= MAX_EXITS_PER_SEARCH) break;
-    if (skip.has(exit.ip)) continue;
-    if (stopRequested) throw new Stopped();
-    tried += 1;
-    const proxy = { scheme: schemeForExit(exit, want.protocol), host: exit.ip, port: exit.port };
-    testingHost = proxy.host;
-    let seenAs = null;
-    try {
-      await applyProxy(testConfig(proxy, current));
-      seenAs = await probe();
-    } finally {
-      testingHost = null;
-    }
-    if (stopRequested) throw new Stopped();
-    // Our own address coming back means the request never used the proxy.
-    if (seenAs && !(await isOwnAddress(seenAs))) return { exit, proxy, seenAs };
-    await markBad(exit.ip);
-    reportDead(exit.ip, exit.port, proxy.scheme);
-  }
-  return null;
-}
-
-// Fire-and-forget crowd-sourced health report (feeds the engine's report
-// table through the /api/vpn/report gateway).
-function reportDead(ip, port, protocol) {
-  try {
-    fetch(`${API}/api/vpn/report`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reports: [{ ip, port: Number(port), protocol, alive: false }] }),
-      cache: "no-store",
-    }).catch(() => {});
-  } catch (_) {
-    // best-effort only
-  }
-}
-
-const regionNames = (() => {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" });
+    const host = new URL(url).hostname;
+    return PROBE_LANES.includes(host) ? host : null;
   } catch {
     return null;
   }
-})();
-function noExitMessage(country) {
-  let name = country;
+};
+const LOGIN_REFUSED = "Login refused: check the username and password";
+
+/** One batch: up to four lines at once, each through its lane with its login. */
+async function testOwnBatch(batch, run) {
+  const session = await loadSession();
+  const current = session && !session.ownAddress ? session.proxy : null;
+  const ctl = new AbortController();
+  run.ctl = ctl;
+  probeAbort = ctl;
+  busy = true;
+  busyWith = "list";
+  laneLogins = new Map();
+  laneErrors = new Map();
+  laneRefused = new Set();
+  // Each line with its own login: what Chrome keeps for its address from an earlier one goes first.
+  await makeRoomFor(batch.map((entry) => entry.item));
+  const candidates = batch.map((entry, i) => {
+    const it = entry.item;
+    laneLogins.set(PROBE_LANES[i], it.username ? { username: String(it.username), password: String(it.password || "") } : null);
+    return { scheme: schemeFor(it.schemes[entry.si]), host: String(it.host), port: Number(it.port) };
+  });
   try {
-    name = (country && regionNames?.of(country)) || country;
-  } catch {
-    /* the code will do */
+    await applyProxy(testConfigMany(candidates, current));
+    return await Promise.all(
+      batch.map(async (entry, i) => {
+        const lane = PROBE_LANES[i];
+        const timed = { slow: false };
+        const firstWithLogin = entry.si === 0 && !!entry.item.username;
+        const t0 = Date.now();
+        const seen = await probeLane(lane, ctl.signal, firstWithLogin ? LIST_FIRST_LOGIN_MS : LIST_TEST_MS, timed);
+        const ms = Date.now() - t0;
+        const scheme = candidates[i].scheme;
+        /* Any answer counts, as for a pasted proxy (pinFind): the lane's script is mandatory, so
+           an answer came through this proxy, even one that leaves from this computer's address. */
+        if (seen) {
+          return { entry, result: { ok: true, ms, ip: seen.ip, cc: (seen.country || "").toLowerCase() || undefined, scheme } };
+        }
+        // Chrome reports why beside the failed request, a moment after it at most (as probeExit waits).
+        if (!timed.slow && !laneErrors.has(lane) && !ctl.signal.aborted) await new Promise((r) => setTimeout(r, 150));
+        const refused = laneRefused.has(lane);
+        const why = refused ? LOGIN_REFUSED : timed.slow ? HPROXY_FAILURE.TIMED_OUT : HPROXY_FAILURE.ofChrome(laneErrors.get(lane)) || "Not answering";
+        return { entry, result: { ok: false, why, scheme }, refused, slow: timed.slow };
+      }),
+    );
+  } finally {
+    laneLogins = new Map();
+    try {
+      await restore(current);
+    } catch {
+      /* the status check puts the setting back */
+    }
+    busy = false;
+    busyWith = null;
+    if (probeAbort === ctl) probeAbort = null;
   }
-  return country
-    ? `No working free exit in ${name} right now. Try another country.`
-    : "No working free exit right now. Try again in a minute.";
+}
+
+/* ── The saved list has one writer (round 7, 1.0.8) ──────────────────────
+   Every change of the saved proxies goes through savedChange, one at a time, applied to the list
+   as it is in storage at that moment (places.js: keepProxies, updateProxies, removeProxies,
+   restoreProxies, noteChecks). The popup and the "Your proxies" page send the change
+   ("savedEdit"); nothing else writes the list. Until 1.0.8 the popup, the page and this worker each
+   read the list, changed it and wrote all of it back: a test's answers could overwrite a name just
+   typed, a removal could come back with the next answers, and every add cut the list at 1,000 from
+   the oldest end without a word (round 7 of the monorepo plan, 2026-11-10). */
+const SAVED_KEY = "hproxy_byo";
+let savedQueue = Promise.resolve();
+function savedChange(change) {
+  const next = savedQueue.then(async () => {
+    const stored = (await chrome.storage.local.get(SAVED_KEY))?.[SAVED_KEY];
+    const { list, result } = change(Array.isArray(stored) ? stored : []);
+    if (list) {
+      await chrome.storage.local.set({ [SAVED_KEY]: list });
+      routesFollowSaved();
+      copyFollows();
+    }
+    return result;
+  });
+  savedQueue = next.catch(() => {});
+  return next;
+}
+
+/* ── The copy of the saved list in the account (opt-in, account.js, 1.2.0) ──
+   Signing in keeps a copy of the list in the account. On: the account's copy
+   follows this browser's list a few seconds after each change (one PUT replaces it whole), and
+   only when something that goes into it changed (a test's answers do not: copyOf leaves them out,
+   so "Test all" sends nothing). "Bring my account's list here" only adds what this browser does
+   not have: nothing written here is overwritten, nothing removed. Off deletes the copy from the
+   account. State in storage (ACCOUNT.COPY): { on, at, count, error, dirty, sig }. */
+let copyTimer = null;
+async function copyState() {
+  return (await chrome.storage.local.get(ACCOUNT.COPY))?.[ACCOUNT.COPY] || { on: false };
+}
+async function setCopyState(next) {
+  await chrome.storage.local.set({ [ACCOUNT.COPY]: next });
+  return next;
+}
+/** What the copy holds, as one string to compare (a test's answers never in it). */
+const copySig = (list) => JSON.stringify(list.map(ACCOUNT.copyOf));
+function copyFollows() {
+  void copyState().then((c) => {
+    if (!c.on) return;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => void copyPush(), 4000);
+  });
+}
+async function copyPush() {
+  const c = await copyState();
+  if (!c.on) return c;
+  const list = (await chrome.storage.local.get(SAVED_KEY))?.[SAVED_KEY] || [];
+  const sig = copySig(list);
+  if (sig === c.sig && !c.dirty) return c;
+  try {
+    const r = await ACCOUNT.libraryPut(list);
+    return setCopyState({ on: true, at: Date.now(), count: r.count ?? list.length, error: "", dirty: false, sig });
+  } catch (e) {
+    // Signed out meanwhile: the copy stops, and says why.
+    if (e.code === "signed_out") return setCopyState({ on: false, error: e.message });
+    // Offline or refused: kept as owed, sent again at the next change or the worker's next start.
+    return setCopyState({ ...c, error: e.message || String(e), dirty: true });
+  }
+}
+async function copySet(on) {
+  clearTimeout(copyTimer);
+  if (on) {
+    await setCopyState({ on: true, dirty: true });
+    return copyPush();
+  }
+  try {
+    await ACCOUNT.libraryDelete();
+  } catch (e) {
+    if (e.code !== "signed_out") throw e;
+  }
+  return setCopyState({ on: false });
+}
+async function copyPull() {
+  const data = await ACCOUNT.libraryGet();
+  const theirs = (Array.isArray(data?.proxies) ? data.proxies : []).filter((x) => x && x.host && Number(x.port));
+  const list = (await chrome.storage.local.get(SAVED_KEY))?.[SAVED_KEY] || [];
+  const here = new Set(list.map((x) => PLACES.keyOf(x)));
+  const fresh = theirs.filter((x) => !here.has(PLACES.keyOf(x)));
+  const r = fresh.length ? await savedChange((now) => PLACES.keepProxies(now, fresh)) : { kept: [], refused: [] };
+  return { inAccount: theirs.length, added: r.kept.length, already: theirs.length - fresh.length, refused: r.refused.length };
+}
+// A change made while the worker slept (or offline) goes up at its next start.
+void copyState()
+  .then((c) => (c.on && c.dirty ? copyPush() : null))
+  .catch(() => {});
+
+/* The answers of the saved ones, into the saved list (Test all, Check again): how it did, when,
+   how fast, where it comes out, and the protocol that worked. One write per batch. */
+async function saveLastChecks(results) {
+  if (!results.size) return;
+  try {
+    await savedChange((list) => PLACES.noteChecks(list, Object.fromEntries(results)));
+  } catch {
+    /* the answers were shown; only keeping them failed */
+  }
+}
+
+/** Test a list: answers arrive one by one as "listTest" messages, then "listTestDone". With
+    `save`, the answers of saved proxies are kept with them. */
+function testList(items, save) {
+  if (listRun) throw new Error("A test is running already. Wait for it, or stop it.");
+  const run = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, stop: false, ctl: null };
+  listRun = run;
+  const clean = (Array.isArray(items) ? items : [])
+    .filter((x) => x && validProxy(x))
+    .slice(0, PLACES.REVIEW_TESTS)
+    .map((x) => ({ ...x, key: x.key || PLACES.keyOf(x), schemes: (Array.isArray(x.schemes) && x.schemes.length ? x.schemes : ["http"]).slice(0, 3) }));
+  const planned = (async () => {
+    const session = await loadSession();
+    return PLACES.testPlan(clean, session && !session.ownAddress ? session.proxy : null);
+  })();
+  const say = (msg) => {
+    try {
+      chrome.runtime.sendMessage({ ...msg, run: run.id }).catch(() => {});
+    } catch {
+      /* no page listening */
+    }
+  };
+  void (async () => {
+    const { tested, notTested } = await planned;
+    const queue = tested.map((item) => ({ item, si: 0 }));
+    try {
+      while (queue.length && !run.stop) {
+        const batch = PLACES.takeBatch(queue, PROBE_LANES.length);
+        const answers = await serial(() => testOwnBatch(batch, run));
+        const kept = new Map();
+        for (const { entry, result, refused, slow } of answers) {
+          if (run.stop) break;
+          // Another protocol, as pinFind: never after a refused login, never after a slow login line.
+          const more = entry.si + 1 < entry.item.schemes.length && !refused && !(slow && entry.item.username);
+          if (!result.ok && more) {
+            queue.push({ item: entry.item, si: entry.si + 1 });
+            continue;
+          }
+          kept.set(entry.item.key, result);
+          say({ type: "listTest", key: entry.item.key, result });
+        }
+        if (save) await saveLastChecks(kept);
+      }
+    } catch (e) {
+      say({ type: "listTestDone", error: e?.message || String(e) });
+      return;
+    } finally {
+      if (listRun === run) listRun = null;
+    }
+    say({ type: "listTestDone", stopped: run.stop, notTested: [...notTested] });
+  })();
+  return planned.then(({ tested, notTested }) => ({ run: run.id, testing: tested.length, notTested: [...notTested] }));
+}
+
+function stopList() {
+  if (!listRun) return false;
+  listRun.stop = true;
+  listRun.ctl?.abort();
+  return true;
 }
 
 // ── Connect / disconnect core ───────────────────────────────────────────────
 // proxy: { scheme, host, port, username?, password? }
-// meta:  { mode, label?, exitIp?, country?, vpn?, verified? }
+// meta:  { mode, label?, exitIp?, country?, verified? }
 async function connectProxy(proxy, meta) {
   const session = {
-    mode: meta.mode, // "vpn" | "pin"
+    mode: meta.mode, // "pin"
     proxy: {
       scheme: schemeFor(proxy.scheme),
       host: String(proxy.host),
@@ -650,7 +953,6 @@ async function connectProxy(proxy, meta) {
     label: meta.label || `${proxy.host}:${proxy.port}`,
     exitIp: meta.exitIp || String(proxy.host),
     country: meta.country || "",
-    vpn: meta.vpn || null, // { country, protocol, recent:[] } for mode "vpn"
     verified: meta.verified ?? null,
     /* When this session began: a recheck that outlives its session (a
        disconnect, another proxy) recognises that it is not its own any more. */
@@ -658,24 +960,36 @@ async function connectProxy(proxy, meta) {
     /* Mode "pin": keep the proxy in the saved list once it answers (the popup
        saves one that answered at once; this is for one that answers later). */
     keep: !!meta.keep,
+    /* A line made from one of the person's HProxy plans (1.2.0): { id, name, country, city,
+       sticky }. New IP makes the next line from it, the switch connects it again. */
+    plan: meta.plan || null,
   };
   // Warm the login cache BEFORE the proxy is applied, so the very first
   // request through an authenticated proxy already has it waiting in memory.
-  const before = { creds: activeCreds, mode: activeMode };
+  const before = { creds: activeCreds, mode: activeMode, address: activeAddress };
   remember(session);
   answeredAuth.clear();
   loginRefused = false;
+  loginRefusedWhy = "";
   try {
+    // A rule at this proxy's address with another login goes through this proxy (resolveRoutes).
+    await resolveRoutes(session.proxy);
     await applyProxy(proxyConfig(session.proxy));
   } catch (e) {
     activeCreds = before.creds;
     activeMode = before.mode;
+    activeAddress = before.address;
     throw e;
   }
   await saveSession(session);
   await setWebRtcLock(true);
   await setBadge(session, false);
   notifyStatus();
+  // A connection that works again: the pages that failed while there was none load by themselves.
+  void reloadFailedTabs();
+  // The timed change counts from this connection (Settings, Change IP every); a day it worked counts.
+  void planRotation(true);
+  if (session.verified === true) void noteGoodDay();
   return describe(session);
 }
 
@@ -687,18 +1001,24 @@ function publicStatus(session) {
     scheme: session.proxy.scheme,
     host: session.proxy.host,
     port: session.proxy.port,
+    /* Which saved proxy this is (places.js, keyOf): the login's user and the address, never the
+       password. Two sessions on one gateway are two keys. */
+    key: PLACES.keyOf(session.proxy),
     label: session.label,
     exitIp: session.exitIp,
     country: session.country,
     auth: !!session.proxy.username,
-    /* It stopped answering (mode "pin"), or the last automatic heal found no
-       working exit (mode "vpn"). */
-    failing: !!session.stopped || (session.mode === "vpn" && failedHeals > 0),
+    /* It stopped answering. */
+    failing: !!session.stopped,
     /* Why, by its name (failure.js), while it fails or has not answered. */
-    why: session.stopped || session.verified === false || failedHeals > 0 ? session.why || lastFailure : null,
+    why: session.stopped || session.verified === false ? session.why || lastFailure : null,
     /* The kill switch is off and it stopped: pages are on the person's own
        address until it answers. */
     ownAddress: !!session.ownAddress,
+    /* Made from one of the person's HProxy plans (1.2.0): its name and the choices, never a key. */
+    plan: session.plan ? { id: session.plan.id, name: session.plan.name, country: session.plan.country, city: session.plan.city, sticky: session.plan.sticky } : null,
+    /* It answered late and was not kept (keepSaved): "full" (the saved list was) or "failed" (not written). */
+    notKept: session.notKept || "",
     /* Mode "pin": whether our probe got an answer through it after connect.
        null = not checked (older session). */
     verified: session.verified ?? null,
@@ -709,6 +1029,8 @@ function publicStatus(session) {
     /* The proxy refused the login we sent. Shown as its own state: it looks
        exactly like a dead proxy otherwise, and the fix is the password. */
     loginRefused,
+    /* In the proxy's own words when it gave them ("Old password: changed on ..."), else "". */
+    loginRefusedWhy: loginRefused ? loginRefusedWhy : "",
     hijacked: false,
     policy: false,
   };
@@ -721,6 +1043,13 @@ async function describe(session) {
   const status = publicStatus(session);
   if (!status) return null;
   status.killSwitch = await killSwitchOn();
+  /* Another login at this address answered first since Chrome started: Chrome sends that one,
+     so this connection is really that login's (heldLoginAt). Only when Chrome could not forget it
+     (makeRoomFor): the popup says so. */
+  if (session.mode === "pin" && session.proxy.username) {
+    const held = await heldLoginAt(session.proxy);
+    status.firstLogin = held && held.user !== session.proxy.username ? held.user : null;
+  }
   const setting = await readProxySetting();
   status.hijacked = setting.level === "controlled_by_other_extensions";
   status.policy = setting.level === "not_controllable";
@@ -760,95 +1089,39 @@ async function currentStatus() {
   });
 }
 
-function vpnConnect(country, protocol) {
-  return serial(async () => {
-    stopRequested = false;
-    busy = true;
-    busyWith = "search";
-    failedHeals = 0;
-    notifyStatus();
-    try {
-      const previous = await loadSession();
-      // Only while nothing is proxied yet does echo.hproxy.com show OUR
-      // address, and the search needs it to spot an exit that is not one.
-      if (!previous) await learnRealIps();
-      const want = { country: country || "", protocol: protocol || "" };
-      const recent =
-        previous?.mode === "vpn" && previous.vpn?.country === want.country ? previous.vpn.recent || [] : [];
-      let found;
-      try {
-        found = await findWorkingExit(want, previous?.proxy || null, recent);
-      } catch (e) {
-        if (!e.stopped) await restore(previous?.proxy || null);
-        throw e;
-      }
-      if (!found) {
-        await restore(previous?.proxy || null);
-        throw new Error(noExitMessage(want.country));
-      }
-      const active = await connectProxy(found.proxy, {
-        mode: "vpn",
-        label: `${found.exit.country_code || "Free"} · ${found.exit.ip}`,
-        exitIp: found.seenAs,
-        country: found.exit.country_code || "",
-        vpn: { ...want, recent: [found.exit.ip, ...recent.filter((ip) => ip !== found.exit.ip)].slice(0, RECENT_MAX) },
-        verified: true,
-      });
-      void usageCount({ kind: "connectOk" });
-      void usageCount({ kind: "freeUsed" });
-      void usageCount({ kind: "feature", name: "free" });
-      return active;
-    } catch (e) {
-      // No free exit passed, or the setting could not be made; a stop pressed is no failure.
-      if (!e?.stopped) void usageCount({ kind: "connectFailed", reason: "other" });
-      throw e;
-    } finally {
-      busy = false;
-      busyWith = null;
+/* Free proxies are gone (1.1.0). A copy updated while it was on one: the free exit is let go once,
+   the person is back on their own address, and the popup says why (FREE_GONE_KEY, read by the popup's
+   drawFreeGone). Everything the free part kept is removed with it: its pool and bad-exit caches, its
+   retry alarm, the popup's favorite countries and tab choices, the first start's question, and a
+   "connect back to" that pointed at a free country. Runs at every start of the worker until it has
+   gone through once (FREE_RETIRED_KEY). */
+const FREE_GONE_KEY = "hproxy_free_gone";
+const FREE_RETIRED_KEY = "hproxy_free_retired";
+async function retireFreeSession() {
+  try {
+    if ((await chrome.storage.local.get(FREE_RETIRED_KEY))?.[FREE_RETIRED_KEY]) return;
+    // First the connection: a page must never stay on a free exit because a cleanup below failed.
+    const session = await loadSession();
+    if (session?.mode === "vpn") {
+      await disconnect();
+      await chrome.storage.local.set({ [FREE_GONE_KEY]: { at: Date.now(), exitIp: session.exitIp || "" } });
+      notifyStatus();
     }
-  });
-}
-
-/* New IP: the next exit that passes, while the person stays on the current
-   one. When nothing else passes they keep what they have, and are told. */
-function vpnNewIp() {
-  void usageCount({ kind: "feature", name: "new_ip" });
-  return serial(async () => {
-    stopRequested = false;
-    busy = true;
-    busyWith = "search";
-    failedHeals = 0;
-    notifyStatus();
+    await chrome.alarms.clear("hproxy-free-watch");
+    const keys = Object.keys(await chrome.storage.session.get(null)).filter((k) => k.startsWith("hproxy_pool:") || k === "hproxy_bad_exits");
+    if (keys.length) await chrome.storage.session.remove(keys);
+    await chrome.storage.local.remove(["hproxy_welcome", "hproxy_last_surface"]);
+    const last = (await chrome.storage.local.get("hproxy_last_target"))?.hproxy_last_target;
+    if (last && last.kind !== "pin") await chrome.storage.local.remove("hproxy_last_target");
     try {
-      const session = await loadSession();
-      if (!session || session.mode !== "vpn" || !session.vpn) return describe(session);
-      const recent = session.vpn.recent || [];
-      let found;
-      try {
-        found = await findWorkingExit(session.vpn, session.proxy, recent);
-      } catch (e) {
-        if (!e.stopped) await restore(session.proxy);
-        throw e;
-      }
-      if (!found) {
-        await restore(session.proxy);
-        const status = await describe(session);
-        status.note = `No other working exit right now. You are still on ${session.exitIp}.`;
-        return status;
-      }
-      return await connectProxy(found.proxy, {
-        mode: "vpn",
-        label: `${found.exit.country_code || "Free"} · ${found.exit.ip}`,
-        exitIp: found.seenAs,
-        country: found.exit.country_code || "",
-        vpn: { ...session.vpn, recent: [found.exit.ip, ...recent.filter((ip) => ip !== found.exit.ip)].slice(0, RECENT_MAX) },
-        verified: true,
-      });
-    } finally {
-      busy = false;
-      busyWith = null;
+      await chrome.storage.sync.remove(["hproxy_fav_countries", "hproxy_first_surface", "hproxy_pin_surface"]);
+    } catch {
+      /* sync storage refused: three small keys nothing reads anymore */
     }
-  });
+    await chrome.storage.local.set({ [FREE_RETIRED_KEY]: true });
+  } catch {
+    /* tried again at the next start */
+  }
 }
 
 function validProxy(p) {
@@ -890,12 +1163,20 @@ function pinFind(msg) {
       const current = previous?.proxy || null;
       const schemes = [...new Set((msg.schemes || []).map(schemeFor))].slice(0, 3);
       const login = msg.proxy.username ? { username: String(msg.proxy.username), password: String(msg.proxy.password || "") } : null;
+      /* Another login at the address the connection in use goes through: Chrome gives an address
+         one login at a time, so it cannot be tried beside the one in use. The connection itself
+         tests it (pinConnect makes the room). */
+      if (current && PLACES.chromeAddressOf(current) === PLACES.chromeAddressOf(msg.proxy) && String(current.username || "") !== String(login?.username || "")) {
+        return { scheme: current.scheme, switching: true };
+      }
+      await makeRoomFor([{ host: msg.proxy.host, port: msg.proxy.port, username: login?.username || "" }]);
       let result = null;
       try {
         for (const [i, scheme] of schemes.entries()) {
           if (stopRequested) throw new Stopped();
           const candidate = { scheme, host: String(msg.proxy.host), port: Number(msg.proxy.port) };
           testingHost = candidate.host;
+          testingPort = candidate.port;
           testingCreds = login;
           testLoginRefused = false;
           let seen = null;
@@ -906,6 +1187,7 @@ function pinFind(msg) {
             seen = await probeExit(firstWithLogin ? PIN_FIRST_MS : PIN_TEST_MS, { why });
           } finally {
             testingHost = null;
+            testingPort = null;
             testingCreds = null;
           }
           if (stopRequested) throw new Stopped();
@@ -944,11 +1226,20 @@ function pinConnect(msg) {
     stopRequested = false;
     busy = true;
     busyWith = "test";
-    failedHeals = 0;
     try {
       if (!validProxy(msg.proxy)) throw new Error("That proxy address is not valid.");
-      if (!(await loadSession())) await learnRealIps();
-      await connectProxy(msg.proxy, { mode: "pin", label: msg.label, exitIp: msg.exitIp, country: msg.country, keep: msg.keep });
+      const before = await loadSession();
+      if (!before) await learnRealIps();
+      /* Another login kept for this address (an earlier session of the same gateway) is forgotten.
+         Away from the address in use, first: no page goes there meanwhile. ON the address in use,
+         second, once this login answers every ask: forgetting closes the tunnels of the session in
+         use, Chrome sends their requests again and they ask for a login. Answered with the old one,
+         they taught Chrome the old login right back and the "new" session went out as the old one
+         (measured 2026-11-10, New IP pressed while the popup's checks were running: 3 of 3). */
+      const onItsAddress = !!before && PLACES.chromeAddressOf(before.proxy) === PLACES.chromeAddressOf(msg.proxy);
+      if (!onItsAddress) await makeRoomFor([msg.proxy]);
+      await connectProxy(msg.proxy, { mode: "pin", label: msg.label, exitIp: msg.exitIp, country: msg.country, keep: msg.keep, plan: msg.plan });
+      if (onItsAddress) await makeRoomFor([msg.proxy]);
       /* Whether anything comes back through it. Not a gate: the person chose
          this proxy and it stays on either way. It decides whether the popup
          says Connected or that nothing answered yet, and the answer names the
@@ -983,6 +1274,7 @@ async function settlePin(session, seen) {
     if (seen.country) session.country = seen.country;
     if (session.keep) await keepSaved(session);
     session.keep = false;
+    void noteGoodDay();
   }
   await saveSession(session);
 }
@@ -993,18 +1285,28 @@ async function settlePin(session, seen) {
    keeps what was written about it (its name, last day and note). */
 async function keepSaved(session) {
   const p = session.proxy;
-  const key = `${p.host}:${p.port}`;
+  // The login's user is part of what a saved proxy is (places.js, keyOf): sessions stay apart.
+  const key = PLACES.keyOf(p);
   try {
-    const o = await chrome.storage.local.get("hproxy_byo");
-    const list = Array.isArray(o?.hproxy_byo) ? o.hproxy_byo : [];
-    const before = list.find((x) => `${x.host}:${x.port}` === key);
-    const entry = { ...before, host: p.host, port: p.port, username: p.username, password: p.password, scheme: p.scheme, country: session.country || "", label: key };
-    await chrome.storage.local.set({
-      hproxy_byo: [entry, ...list.filter((x) => `${x.host}:${x.port}` !== key)].slice(0, 50),
-      hproxy_last_target: { kind: "pin", key },
-    });
+    const { refused } = await savedChange((list) =>
+      PLACES.keepProxies(list, [
+        {
+          host: p.host,
+          port: p.port,
+          username: p.username,
+          password: p.password,
+          scheme: p.scheme,
+          country: session.country || "",
+          last: { ok: true, at: Date.now(), cc: (session.country || "").toLowerCase() || undefined },
+        },
+      ]),
+    );
+    // A full list keeps nothing new: the popup says so rather than "saved" (publicStatus, notKept).
+    if (refused.length) session.notKept = "full";
+    else await chrome.storage.local.set({ hproxy_last_target: { kind: "pin", key } });
   } catch {
-    /* the popup's list stays as it was; the connection is not affected */
+    // Not written: never said to be saved. The connection is not affected.
+    session.notKept = "failed";
   }
 }
 
@@ -1094,15 +1396,16 @@ function disconnect() {
   // Stop a running search at once instead of queueing behind it.
   stopRequested = true;
   probeAbort?.abort();
-  clearTimeout(failoverTimer);
-  failoverTimer = null;
   return serial(async () => {
     stopRequested = false;
-    failedHeals = 0;
     remember(null);
     answeredAuth.clear();
     loginRefused = false;
+    loginRefusedWhy = "";
     chrome.alarms.clear(WATCH_ALARM);
+    chrome.alarms.clear(ROTATE_ALARM);
+    // Pages go out on their own address now and load when the person reloads them.
+    failedTabs.clear();
     try {
       await clearProxy();
     } finally {
@@ -1136,8 +1439,8 @@ async function installUpdateWhenFree() {
 
 // ── The kill switch, and a proxy that stops answering ──────────────────────
 /* A proxy can die while someone browses through it. Pages then fail with a
-   proxy error; `checkPin` and `heal` ask the proxy itself, because one refused
-   site is no dead proxy. Two asks in a row without an answer and it counts as
+   proxy error; `checkPin` asks the proxy itself, because one refused site is
+   no dead proxy. Two asks in a row without an answer and it counts as
    stopped: the popup turns red and the badge says so.
 
    What pages do meanwhile is the kill switch's (the footer's panel, on by
@@ -1166,6 +1469,8 @@ function setKillSwitch(on) {
     } else if (!on && !session.ownAddress) {
       session.ownAddress = true;
       await clearProxy();
+      // Pages can load on the person's own address now: nothing to reload for them later.
+      failedTabs.clear();
     }
     await saveSession(session);
     notifyStatus();
@@ -1203,27 +1508,40 @@ async function moveOnWanted() {
   return o?.[MOVE_ON_KEY] === true;
 }
 
+/* One saved proxy tried beside the one in use (testConfig): only the probe goes through it, with its
+   own login (what Chrome kept for its address forgotten first), while pages stay where they are.
+   Returns what came back, or null. The setting stays as the test made it: the caller connects the
+   proxy, or puts the one in use back. Never for another login at the address in use (trySwitch). */
+async function tryBeside(x, current) {
+  await makeRoomFor([x]);
+  const candidate = { scheme: schemeFor(x.scheme), host: String(x.host), port: Number(x.port) };
+  testingHost = candidate.host;
+  testingPort = candidate.port;
+  testingCreds = x.username ? { username: String(x.username), password: String(x.password || "") } : null;
+  testLoginRefused = false;
+  try {
+    await applyProxy(testConfig(candidate, current));
+    return await probeExit(PIN_TEST_MS);
+  } finally {
+    testingHost = null;
+    testingPort = null;
+    testingCreds = null;
+  }
+}
+
 async function moveToNext(session) {
   const o = await chrome.storage.local.get("hproxy_byo");
-  const here = sessionKey(session);
-  const others = (o?.hproxy_byo || []).filter((x) => `${x.host}:${x.port}` !== here).slice(0, MOVE_ON_TRIES);
+  /* Never the proxy that stopped itself (until 1.0.7 this compared the session's own key with
+     host:port, which never matched, so the dead one could come first), and never another login at
+     its address: Chrome would send the login it keeps for that address (places.js). */
+  const here = PLACES.addressOf(session.proxy);
+  const others = (o?.hproxy_byo || []).filter((x) => PLACES.addressOf(x) !== here).slice(0, MOVE_ON_TRIES);
   busy = true;
   try {
     for (const x of others) {
-      const candidate = { scheme: schemeFor(x.scheme), host: String(x.host), port: Number(x.port) };
-      testingHost = candidate.host;
-      testingCreds = x.username ? { username: String(x.username), password: String(x.password || "") } : null;
-      testLoginRefused = false;
-      let seen = null;
-      try {
-        await applyProxy(testConfig(candidate, session.proxy));
-        seen = await probeExit(PIN_TEST_MS);
-      } finally {
-        testingHost = null;
-        testingCreds = null;
-      }
+      const seen = await tryBeside(x, session.proxy);
       if (seen) {
-        await connectProxy(x, { mode: "pin", label: `${x.host}:${x.port}`, exitIp: seen.ip, country: seen.country || x.country || "", verified: true });
+        await connectProxy(x, { mode: "pin", label: PLACES.keyOf(x), exitIp: seen.ip, country: seen.country || x.country || "", verified: true });
         return true;
       }
     }
@@ -1246,11 +1564,12 @@ async function stoppedAnswering(session) {
   if (!(await killSwitchOn())) {
     session.ownAddress = true;
     await clearProxy();
+    failedTabs.clear();
   }
   await saveSession(session);
   await setBadge(session, true);
-  // A free exit is the person's next move (heal, below); their own proxy comes back by itself.
-  if (session.mode === "pin") chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 0.5 });
+  // It is asked again every half a minute and comes back by itself.
+  chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 0.5 });
   notifyStatus();
 }
 
@@ -1267,12 +1586,14 @@ function lookAgain() {
       let seen = null;
       if (session.ownAddress) {
         testingHost = session.proxy.host;
+        testingPort = Number(session.proxy.port);
         testingCreds = session.proxy.username ? { username: session.proxy.username, password: session.proxy.password } : null;
         try {
           await applyProxy(testConfig(session.proxy, null));
           seen = await probeExit(PIN_TEST_MS);
         } finally {
           testingHost = null;
+          testingPort = null;
           testingCreds = null;
         }
         if (seen) await applyProxy(proxyConfig(session.proxy));
@@ -1298,97 +1619,92 @@ function lookAgain() {
       await setBadge(session, false);
       chrome.alarms.clear(WATCH_ALARM);
       notifyStatus();
+      // It answers again: the pages that failed while it did not load by themselves.
+      void reloadFailedTabs();
     } finally {
       busy = false;
     }
   });
 }
 
-// ── Healing a free exit that dies mid-browse (mode "vpn" only) ──────────────
-function scheduleHeal() {
-  if (busy || failedHeals >= MAX_FAILED_HEALS) return;
-  clearTimeout(failoverTimer);
-  failoverTimer = setTimeout(() => {
-    failoverTimer = null;
-    heal().catch(() => {});
-  }, FAILOVER_DEBOUNCE_MS);
-}
-
-function heal() {
-  return serial(async () => {
-    if (stopRequested || failedHeals >= MAX_FAILED_HEALS) return;
-    busy = true;
-    busyWith = "search";
-    try {
-      const session = await loadSession();
-      if (!session || session.mode !== "vpn" || !session.vpn) return;
-      // The kill switch is off and our setting is away: there is no exit to ask.
-      const current = session.ownAddress ? null : session.proxy;
-      // One refused site, one broken certificate, one slow page: not a dead
-      // exit. Ask the exit itself before throwing it away.
-      if (current && (await probe())) {
-        if (failedHeals) {
-          failedHeals = 0;
-          await setBadge(session, false);
-          notifyStatus();
-        }
-        return;
-      }
-      const recent = session.vpn.recent || [];
-      let found;
-      try {
-        found = await findWorkingExit(session.vpn, current, recent);
-      } catch (e) {
-        if (!e.stopped) await restore(current);
-        throw e;
-      }
-      if (!found) {
-        failedHeals += 1;
-        // The kill switch: on, it stays on the dead exit: pages fail until the
-        // person picks another country, presses New IP or disconnects, and
-        // nothing leaves on their own address. Off, pages go back to it. The
-        // red badge says so either way.
-        await restore(current);
-        await stoppedAnswering(session);
-        return;
-      }
-      failedHeals = 0;
-      reportDead(session.proxy.host, session.proxy.port, session.proxy.scheme);
-      await connectProxy(found.proxy, {
-        mode: "vpn",
-        label: `${found.exit.country_code || "Free"} · ${found.exit.ip}`,
-        exitIp: found.seenAs,
-        country: found.exit.country_code || "",
-        vpn: { ...session.vpn, recent: [found.exit.ip, ...recent.filter((ip) => ip !== found.exit.ip)].slice(0, RECENT_MAX) },
-        verified: true,
-      });
-    } finally {
-      busy = false;
-      busyWith = null;
-    }
-  });
-}
-
-/* What a dying exit looks like from a page. Certificate errors are in the
-   list because an exit that starts re-signing HTTPS shows up as nothing
+/* What a dying proxy looks like from a page. Certificate errors are in the
+   list because a proxy that starts re-signing HTTPS shows up as nothing
    else; a site whose own certificate is broken lands here too, and the probe
-   in heal() tells the two apart. */
+   in checkPin() tells the two apart. */
 const EXIT_TROUBLE = /ERR_PROXY|ERR_TUNNEL|ERR_SOCKS|ERR_CERT_|ERR_SSL_PROTOCOL_ERROR/;
+
+/* ── Pages lost while the proxy was down load again by themselves (1.0.7) ──
+   Measured 2026-11-09: the morning after, yesterday's free exit was dead,
+   and Chrome showed its proxy error page 2 to 5 times before the heal found
+   another one, with the person pressing reload each time. People who do not
+   know what a proxy is call that "this broke my internet" and switch the
+   extension off (22 % of copies were switched off that month).
+
+   So a page that failed this way is noted, and reloaded once a connection
+   works again (connectProxy, lookAgain, a stopped exit that answers again).
+   Only what is safe to load twice: a whole page (main_frame) asked with GET,
+   so a form is never sent again. Only a tab still on the address that
+   failed: one the person took elsewhere since is left alone (with every
+   site's host permission, chrome.tabs.get names a tab's address without the
+   "tabs" permission). Only within a few minutes, ten tabs at most, and a tab
+   reloaded by us is not noted again for a minute, so a site that refuses
+   every proxy can never turn into a loop. Nothing is noted while the kill
+   switch lets pages out on the person's own address: those load by
+   themselves. */
+const failedTabs = new Map(); // tabId -> { url, at }
+const reloadedAt = new Map(); // tabId -> when we last reloaded it
+const RELOAD_WINDOW_MS = 3 * 60 * 1000;
+const RELOAD_MAX = 10;
+const RELOAD_QUIET_MS = 60 * 1000;
+const withoutHash = (u) => String(u || "").split("#")[0];
+
+function notePageLost(d) {
+  if (d.type !== "main_frame" || d.method !== "GET" || !(d.tabId >= 0)) return;
+  if (Date.now() - (reloadedAt.get(d.tabId) || 0) < RELOAD_QUIET_MS) return;
+  failedTabs.delete(d.tabId);
+  failedTabs.set(d.tabId, { url: withoutHash(d.url), at: Date.now() });
+  while (failedTabs.size > RELOAD_MAX) failedTabs.delete(failedTabs.keys().next().value);
+}
+
+async function reloadFailedTabs() {
+  if (!failedTabs.size) return;
+  const now = Date.now();
+  const due = [...failedTabs].filter(([, lost]) => now - lost.at < RELOAD_WINDOW_MS);
+  failedTabs.clear();
+  for (const [tabId, lost] of due) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (withoutHash(tab?.url) !== lost.url) continue;
+      reloadedAt.set(tabId, Date.now());
+      await chrome.tabs.reload(tabId);
+    } catch {
+      // Closed meanwhile.
+    }
+  }
+  for (const [tabId, at] of reloadedAt) if (now - at > RELOAD_QUIET_MS) reloadedAt.delete(tabId);
+}
 
 /* The only request listener besides the login one. There is deliberately no
    onCompleted listener: it woke this worker for every successful request in
    the whole browser, connected or not, only to reset a counter that the
-   probe in heal() now resets from a real measurement. */
+   probe in checkPin() now resets from a real measurement. */
 chrome.webRequest.onErrorOccurred.addListener(
   (d) => {
     answeredAuth.delete(d.requestId);
     if (d.url.startsWith(PROBE_URL)) probeSaid = d.error;
-    if (busy || !EXIT_TROUBLE.test(d.error || "")) return;
+    // A list under test: why its lane failed, by Chrome's own word (testOwnBatch).
+    if (laneLogins.size) {
+      const lane = laneOf(d.url);
+      if (lane) laneErrors.set(lane, d.error);
+    }
+    if (!EXIT_TROUBLE.test(d.error || "")) return;
     // Our own probes and API calls report on themselves.
     if (d.initiator === OWN_ORIGIN) return;
+    // Noted during a test too: the person's pages wait on the proxy in use meanwhile.
+    notePageLost(d);
+    if (busy) return;
     hydrate().then(() => {
-      if (activeMode === "vpn") scheduleHeal();
-      else if (activeMode === "pin") scheduleCheck();
+      if (activeMode === "pin") scheduleCheck();
     });
   },
   { urls: ["<all_urls>"] },
@@ -1408,10 +1724,26 @@ chrome.webRequest.onAuthRequired.addListener(
        A proxy of the person's own (pinFind) gets its own login, once: asked
        again for the same request, it refused it. Hosts compared normalised,
        because Chrome hands them back in lower case. */
-    if (testingHost && sameHost(details.challenger?.host, testingHost)) {
+    // A list under test (testOwnBatch): each lane answers with its own line's login, once.
+    const lane = laneLogins.size ? laneOf(details.url) : null;
+    if (lane && laneLogins.has(lane)) {
+      const login = laneLogins.get(lane);
+      if (login && !answeredAuth.has(details.requestId)) {
+        answeredAuth.add(details.requestId);
+        callback({ authCredentials: login });
+        noteAnswered(details.challenger, login);
+      } else {
+        laneRefused.add(lane);
+        answeredAuth.delete(details.requestId);
+        callback({ cancel: true });
+      }
+      return;
+    }
+    if (testingHost && sameHost(details.challenger?.host, testingHost) && (!testingPort || Number(details.challenger?.port) === testingPort)) {
       if (testingCreds && !answeredAuth.has(details.requestId)) {
         answeredAuth.add(details.requestId);
         callback({ authCredentials: testingCreds });
+        noteAnswered(details.challenger, testingCreds);
       } else {
         if (testingCreds) testLoginRefused = true;
         answeredAuth.delete(details.requestId);
@@ -1419,30 +1751,49 @@ chrome.webRequest.onAuthRequired.addListener(
       }
       return;
     }
-    // The login was refused already: never send it again until they reconnect.
-    if (loginRefused) {
-      callback({ cancel: true });
-      return;
-    }
-    // Asked twice for the same request: the proxy refused what we sent.
-    if (answeredAuth.has(details.requestId)) {
-      answeredAuth.delete(details.requestId);
-      loginRefused = true;
-      loadSession().then((s) => setBadge(s, true));
-      notifyStatus();
-      callback({ cancel: true });
-      return;
-    }
     const answer = () => {
+      /* A rule's own proxy (routes.js, 1.2.0): its own login, once; asked again for the same
+         request, it refused it, and only that proxy is marked. One with no login saved gets none:
+         never the connected proxy's password (Chrome asks the person). */
+      const at = ROUTES.addressOf(details.challenger || {});
+      if (at !== activeAddress && routeAddresses.has(at)) {
+        const login = routeLogins.get(at);
+        if (!login) {
+          callback({});
+        } else if (routeRefused.has(at)) {
+          callback({ cancel: true });
+        } else if (!answeredAuth.has(details.requestId)) {
+          answeredAuth.add(details.requestId);
+          callback({ authCredentials: login });
+          noteAnswered(details.challenger, login);
+        } else {
+          answeredAuth.delete(details.requestId);
+          routeRefused.add(at);
+          notifyStatus();
+          callback({ cancel: true });
+        }
+        return;
+      }
+      // The login was refused already: never send it again until they reconnect.
+      if (loginRefused) {
+        callback({ cancel: true });
+        return;
+      }
+      // Asked twice for the same request: the proxy refused what we sent.
+      if (answeredAuth.has(details.requestId)) {
+        answeredAuth.delete(details.requestId);
+        loginRefused = true;
+        loginRefusedWhy = HPROXY_FAILURE.ofLoginRefusal(details.statusLine);
+        loadSession().then((s) => setBadge(s, true));
+        notifyStatus();
+        callback({ cancel: true });
+        return;
+      }
       if (activeCreds) {
         if (answeredAuth.size > 500) answeredAuth.clear();
         answeredAuth.add(details.requestId);
         callback({ authCredentials: activeCreds });
-      } else if (activeMode === "vpn") {
-        // A free exit that started asking for a login: move on, never a
-        // login box for a password nobody has.
-        callback({ cancel: true });
-        scheduleHeal();
+        noteAnswered(details.challenger, activeCreds);
       } else {
         // Their own proxy with no login saved: Chrome asks them.
         callback({});
@@ -1542,6 +1893,276 @@ async function usageSendDue() {
   }
 }
 
+// ── Round 5 (1.0.7): New IP on your own proxies, shortcuts, the options ─────
+/* The options (1.0.7, round 5). */
+
+/* New IP on your own proxies: the next one of the group in use (places.js, pasteRing). Nothing
+   moves until the next one answered, and pages stay on the one in use meanwhile (tryBeside). Another session of the same gateway cannot be tried beside it (Chrome
+   gives an address one login at a time): it is switched to, and switched back when it does not
+   answer (trySwitch). A few at most, so a long group never keeps a change running for minutes. */
+const OWN_NEXT_TRIES = 5;
+
+async function trySwitch(x, session, meta = null) {
+  // Connected first, forgotten second: the order a switch on the address in use needs (pinConnect).
+  await connectProxy(x, meta || { mode: "pin", label: PLACES.keyOf(x), exitIp: String(x.host), country: x.country || "" });
+  await makeRoomFor([x]);
+  const seen = await probeExit(PIN_TEST_MS);
+  if (seen) return seen;
+  // Back to the one in use, with its own login again.
+  await connectProxy(session.proxy, { mode: "pin", label: session.label, exitIp: session.exitIp, country: session.country, verified: session.verified, plan: session.plan });
+  await makeRoomFor([session.proxy]);
+  return null;
+}
+
+/* ── HProxy plans (account.js, 1.2.0) ─────────────────────────────────
+   A line made from one of the person's plans, with the targeting they chose, connected the way a
+   proxy of their own is (pinConnect), and remembered as the place the switch goes back to. The
+   line is not saved in the list: the plan makes a fresh one each time. */
+async function planConnect(msg) {
+  const plan = { id: String(msg.plan?.id || ""), name: String(msg.plan?.name || "HProxy"), country: msg.choice?.country || "", city: msg.choice?.city || "", sticky: Number(msg.choice?.sticky) || 0 };
+  if (!plan.id) throw new Error("Choose a plan first.");
+  const proxy = await ACCOUNT.generate(plan.id, plan);
+  const status = await pinConnect({ proxy, label: plan.name, exitIp: proxy.host, country: plan.country, plan });
+  await chrome.storage.local.set({ hproxy_last_target: { kind: "plan", plan } });
+  return status;
+}
+
+/* New IP on a plan's line: the next line from the same plan and choices.
+   · Sticky: the next line names another session at the same gateway address, so it is switched
+     to, and switched back when it does not answer (trySwitch, as for another session of a gateway
+     of your own). Pages stay on the line in use until the new one answered.
+   · Rotating: the same line comes back, and the gateway gives every new connection another
+     address. What holds the old one is the tunnels Chrome keeps open, and makeRoomFor clears an
+     address only for ANOTHER login; forgetting the address itself (forgetLogins) closes them
+     (measured 2026-11-10, the note at pinConnect), and the next request opens a fresh one. */
+function planNewIp(session) {
+  return serial(async () => {
+    const now = await loadSession();
+    // Changed meanwhile (a disconnect, another proxy): nothing of this plan to change.
+    if (!now?.plan || now.since !== session.since) return describe(now);
+    stopRequested = false;
+    busy = true;
+    busyWith = "search";
+    notifyStatus();
+    try {
+      const x = await ACCOUNT.generate(now.plan.id, now.plan);
+      if (stopRequested) throw new Stopped();
+      const p = now.proxy;
+      const sameLine = x.host === p.host && Number(x.port) === Number(p.port) && x.username === p.username && x.password === p.password;
+      let seen;
+      if (sameLine) {
+        await forgetLogins([p]);
+        seen = await probeExit(PIN_TEST_MS);
+      } else {
+        seen = await trySwitch(x, now, { mode: "pin", label: now.plan.name, exitIp: String(x.host), country: now.plan.country || "", plan: now.plan });
+      }
+      if (seen) await settlePin(await loadSession(), seen);
+      const status = await describe(await loadSession());
+      if (!seen && status) status.note = sameLine ? "The line did not answer just now. It stays on, and is checked again." : "The new line did not answer. You are still on the one before.";
+      return status;
+    } catch (e) {
+      if (e?.stopped) return null;
+      throw e;
+    } finally {
+      busy = false;
+      busyWith = null;
+      notifyStatus();
+    }
+  });
+}
+
+function ownNewIp() {
+  void usageCount({ kind: "feature", name: "new_ip" });
+  /* A plan's line gets its next line from the plan (planNewIp); your own proxies walk their group.
+     Asked before the queue: planNewIp takes its own turn in it, and a turn that waited for another
+     turn of the same queue would wait forever. */
+  return loadSession().then((s) => (s?.plan ? planNewIp(s) : ownGroupNewIp()));
+}
+function ownGroupNewIp() {
+  return serial(async () => {
+    const session = await loadSession();
+    if (session?.mode !== "pin") return describe(session);
+    // Became a plan's line while this waited its turn: that one changes through planNewIp.
+    if (session.plan) return describe(session);
+    const stay = async (note) => {
+      const status = await describe(await loadSession());
+      if (status) status.note = note;
+      return status;
+    };
+    const o = await chrome.storage.local.get("hproxy_byo");
+    const ring = PLACES.pasteRing(Array.isArray(o?.hproxy_byo) ? o.hproxy_byo : [], PLACES.keyOf(session.proxy)).slice(0, OWN_NEXT_TRIES);
+    if (!ring.length) return stay("No other proxy in this group to change to. Add more to it on the Your proxies page.");
+    stopRequested = false;
+    busy = true;
+    busyWith = "search";
+    notifyStatus();
+    try {
+      const here = PLACES.chromeAddressOf(session.proxy);
+      for (const x of ring) {
+        if (stopRequested) throw new Stopped();
+        const same = PLACES.chromeAddressOf(x) === here;
+        const seen = same ? await trySwitch(x, session) : await tryBeside(x, session.proxy);
+        if (!seen) continue;
+        if (same) await settlePin(await loadSession(), seen);
+        else await connectProxy(x, { mode: "pin", label: PLACES.keyOf(x), exitIp: seen.ip, country: seen.country || x.country || "", verified: true });
+        // The switch goes back to it next time, as after a connect from the popup.
+        const key = PLACES.keyOf(x);
+        await chrome.storage.local.set({ hproxy_last_target: { kind: "pin", key }, hproxy_last_own: { kind: "pin", key } });
+        return describe(await loadSession());
+      }
+      // Nothing else answered: the one in use stays, as it was.
+      await applyProxy(proxyConfig(session.proxy));
+      return stay(`No other proxy of this group answered. You are still on ${session.label}.`);
+    } catch (e) {
+      if (e?.stopped) return null;
+      await applyProxy(proxyConfig(session.proxy)).catch(() => {});
+      throw e;
+    } finally {
+      busy = false;
+      busyWith = null;
+      notifyStatus();
+    }
+  });
+}
+
+/* The keyboard shortcuts (manifest "commands"; changed at chrome://extensions/shortcuts, which
+   Settings links). Alt+Shift+H opens the popup (Chrome's own _execute_action). The badge says what
+   happened: ON, nothing, or "…" while the next proxy is looked for. */
+async function onShortcut(command) {
+  if (command === "toggle-proxy") return shortcutToggle();
+  if (command === "new-ip") return shortcutNewIp();
+}
+chrome.commands?.onCommand.addListener((command) => void onShortcut(command).catch(() => {}));
+
+/** The switch, from the keyboard: the popup's rule (places.js, switchTargetOf). */
+async function shortcutToggle() {
+  if ((await loadSession()) || busyWith === "search" || busyWith === "test") return disconnect();
+  const o = await chrome.storage.local.get(["hproxy_byo", "hproxy_last_own", "hproxy_last_target"]);
+  // Connected last through a plan, and still signed in: that plan again, with the same choices.
+  const last = o.hproxy_last_target;
+  if (last?.kind === "plan" && last.plan?.id && (await ACCOUNT.signedIn())) {
+    await planConnect({ plan: last.plan, choice: last.plan });
+    return;
+  }
+  const target = PLACES.switchTargetOf(Array.isArray(o.hproxy_byo) ? o.hproxy_byo : [], o.hproxy_last_own, o.hproxy_last_target);
+  if (!target) {
+    // Nothing of theirs to connect: the popup, which says how to add one.
+    await chrome.action.openPopup?.().catch(() => {});
+    return;
+  }
+  const key = PLACES.keyOf(target);
+  await pinConnect({
+    proxy: { scheme: target.scheme, host: target.host, port: target.port, username: target.username, password: target.password },
+    label: key,
+    exitIp: target.host,
+    country: target.country || "",
+  });
+  await chrome.storage.local.set({ hproxy_last_target: { kind: "pin", key }, hproxy_last_own: { kind: "pin", key } });
+}
+
+/** New IP, from the keyboard: the next proxy of your group. */
+async function shortcutNewIp() {
+  const session = await loadSession();
+  if (!session || busy) return;
+  await chrome.action.setBadgeText({ text: "…" }).catch(() => {});
+  try {
+    await ownNewIp();
+  } finally {
+    const now = await loadSession();
+    setBadge(now, !!now?.stopped);
+  }
+}
+
+/* The settings the worker keeps for the popup's Settings: each with its storage key, its value
+   when never set, the values it takes, and what follows a change. */
+const OPTIONS = {
+  rotateMin: { key: "hproxy_rotate_min", fallback: 0, takes: (v) => [0, 5, 10, 15, 30, 60].includes(v), after: () => planRotation(true) },
+  reconnect: { key: "hproxy_reconnect", fallback: true, takes: (v) => typeof v === "boolean" },
+  saveData: { key: "hproxy_save_data", fallback: false, takes: (v) => typeof v === "boolean", after: () => applySaveData() },
+};
+async function optionsGet() {
+  const o = await chrome.storage.local.get(Object.values(OPTIONS).map((x) => x.key));
+  return Object.fromEntries(Object.entries(OPTIONS).map(([name, x]) => [name, o?.[x.key] ?? x.fallback]));
+}
+async function optionGet(name) {
+  return (await optionsGet())[name];
+}
+async function optionSet(name, value) {
+  const option = OPTIONS[name];
+  if (!option || !option.takes(value)) throw new Error("Not a setting this version knows.");
+  await chrome.storage.local.set({ [option.key]: value });
+  await option.after?.();
+  return value;
+}
+
+/* Change IP every N minutes (Settings, off by default): the next proxy of the group in use
+   (ownNewIp). Counted from the last change: every new connection plans the next one anew
+   (connectProxy). An alarm, so it outlives this worker; a worker that wakes never pushes it back
+   (fresh = false). */
+const ROTATE_ALARM = "hproxy-rotate";
+async function planRotation(fresh = true) {
+  const every = await optionGet("rotateMin");
+  if (!every || !(await loadSession())) return chrome.alarms.clear(ROTATE_ALARM);
+  if (!fresh && (await chrome.alarms.get(ROTATE_ALARM))) return;
+  await chrome.alarms.create(ROTATE_ALARM, { delayInMinutes: every, periodInMinutes: every });
+}
+async function rotateNow() {
+  const session = await loadSession();
+  // A stopped proxy has its own looking (WATCH_ALARM); a change under way goes on.
+  if (!session || session.stopped || busy || queued > 0) return;
+  void usageCount({ kind: "feature", name: "rotation" });
+  if (session.mode === "pin") await ownNewIp();
+}
+
+/* Save data (Settings, off by default): while connected through your own proxy, pictures and videos
+   do not load, for proxies paid by the gigabyte. One session rule of declarativeNetRequest (Chrome
+   drops it when it closes; the worker's start puts it back), following the rules (routes.js): every
+   site that goes through a proxy, never one that goes straight out. hproxy.com and this computer go
+   direct and are never touched. Follows every change of the session (saveSession) and of the rules
+   (setRoutes). An address range has no domain to name, so it is left to the rest. */
+const SAVE_RULE_ID = 1;
+function saveRule() {
+  const named = routes.rules.filter((r) => !r.site.includes("/") && !/^[0-9.]+$/.test(r.site));
+  const condition = { resourceTypes: ["image", "media"] };
+  if (routes.rest === ROUTES.VIA_DIRECT) {
+    const proxied = named.filter((r) => r.via !== ROUTES.VIA_DIRECT).map((r) => r.site);
+    if (!proxied.length) return null;
+    condition.requestDomains = proxied;
+  } else {
+    const direct = named.filter((r) => r.via === ROUTES.VIA_DIRECT).map((r) => r.site);
+    condition.excludedRequestDomains = ["hproxy.com", "localhost", "127.0.0.1", ...direct];
+  }
+  return { id: SAVE_RULE_ID, priority: 1, action: { type: "block" }, condition };
+}
+async function applySaveData(session) {
+  if (!chrome.declarativeNetRequest?.updateSessionRules) return;
+  try {
+    const s = session === undefined ? await loadSession() : session;
+    const rule = (await optionGet("saveData")) === true && s?.mode === "pin" && !s.ownAddress ? saveRule() : null;
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SAVE_RULE_ID], addRules: rule ? [rule] : [] });
+  } catch {
+    // The pictures load; nothing else changes.
+  }
+}
+
+/* The quiet rating ask (popup.js, drawRate): after a week, and three days on which a connection
+   worked. Never anything in return (the Trustpilot warning, project memory). The worker counts the
+   days, the popup asks; started at the install, or at the update to this version. */
+const RATE_KEY = "hproxy_rate";
+let goodDayNoted = null;
+async function noteGoodDay() {
+  const day = HPROXY_EXPIRY.todayHere();
+  if (goodDayNoted === day) return;
+  goodDayNoted = day;
+  try {
+    const r = (await chrome.storage.local.get(RATE_KEY))?.[RATE_KEY] || {};
+    if (r.lastGood === day) return;
+    await chrome.storage.local.set({ [RATE_KEY]: { ...r, since: r.since || Date.now(), good: (r.good || 0) + 1, lastGood: day } });
+  } catch {
+    /* counted another day */
+  }
+}
+
 // ── Message router (popup → worker) ─────────────────────────────────────────
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
@@ -1575,14 +2196,46 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           if (msg.event?.kind === "feature" || msg.event?.kind === "crash") void usageCount(msg.event);
           sendResponse({ ok: true });
           break;
-        case "sitesGet": {
-          const o = await chrome.storage.local.get(SITES_KEY);
-          sendResponse({ ok: true, mode: o?.[SITES_KEY]?.mode || "all", text: o?.[SITES_KEY]?.text || "" });
+        case "accountGet":
+          sendResponse({ ok: true, signedIn: await ACCOUNT.signedIn(), copy: await copyState() });
+          break;
+        case "planConnect":
+          sendResponse({ ok: true, active: await planConnect(msg) });
+          break;
+        case "accountSignedIn":
+          // "Your proxies" signed in (launchWebAuthFlow there): an open popup hears it.
+          notifyStatus();
+          sendResponse({ ok: true });
+          break;
+        case "accountSignOut":
+          // The copy in the account stays there (it is theirs, back at the next sign-in); this
+          // browser only stops sending to it.
+          clearTimeout(copyTimer);
+          await ACCOUNT.signOut();
+          notifyStatus();
+          sendResponse({ ok: true });
+          break;
+        case "copySet":
+          sendResponse({ ok: true, copy: await copySet(!!msg.on) });
+          break;
+        case "copyPull":
+          sendResponse({ ok: true, ...(await copyPull()) });
+          break;
+
+        case "routesGet": {
+          await routesRead;
+          sendResponse({
+            ok: true,
+            rest: routes.rest,
+            rules: routes.rules,
+            missing: resolvedRoutes.missing,
+            clashes: routeClashes,
+            refused: [...routeRefused],
+          });
           break;
         }
-        case "sitesSet":
-          await setSites(msg.mode, msg.text);
-          sendResponse({ ok: true });
+        case "routesSet":
+          sendResponse({ ok: true, ...(await setRoutes({ rest: msg.rest, rules: msg.rules })) });
           break;
         case "moveOnGet":
           sendResponse({ ok: true, on: await moveOnWanted() });
@@ -1606,12 +2259,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             testing: busyWith === "test",
           });
           break;
-        case "vpnConnect":
-          sendResponse({ ok: true, active: await vpnConnect(msg.country || "", msg.protocol || "") });
-          break;
-        case "vpnNewIp":
-          sendResponse({ ok: true, active: await vpnNewIp() });
-          break;
         case "pinFind":
           sendResponse({ ok: true, found: await pinFind(msg) });
           break;
@@ -1621,6 +2268,34 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         case "disconnect":
           await disconnect();
           sendResponse({ ok: true, active: null });
+          break;
+        case "testList":
+          // The answers come as "listTest" messages; this answers at once with the run.
+          sendResponse({ ok: true, ...(await testList(msg.items, !!msg.save)) });
+          break;
+        case "testListStop":
+          sendResponse({ ok: true, stopped: stopList() });
+          break;
+        case "ownNewIp":
+          sendResponse({ ok: true, active: await ownNewIp() });
+          break;
+        case "savedEdit": {
+          // The saved list's one writer (savedChange): the popup and the "Your proxies" page send changes.
+          const ops = {
+            keep: (list) => PLACES.keepProxies(list, msg.entries),
+            update: (list) => PLACES.updateProxies(list, msg.changes),
+            remove: (list) => PLACES.removeProxies(list, msg.keys),
+            restore: (list) => PLACES.restoreProxies(list, msg.removed),
+          };
+          if (!ops[msg.op]) throw new Error("Not a change of the saved list.");
+          sendResponse({ ok: true, ...(await savedChange(ops[msg.op])) });
+          break;
+        }
+        case "optionsGet":
+          sendResponse({ ok: true, ...(await optionsGet()) });
+          break;
+        case "optionSet":
+          sendResponse({ ok: true, value: await optionSet(msg.name, msg.value) });
           break;
         default:
           sendResponse({ ok: false, error: "unknown message" });
@@ -1659,17 +2334,85 @@ serial(async () => {
     }
   }
   if (!session) await setWebRtcLock(false);
+  // The timed change, when Chrome dropped its alarm; Save data's rule, which ends with Chrome.
+  void planRotation(false);
+  void applySaveData(session);
 }).catch(() => {});
 
 // The badge is not kept across browser restarts; the setting and the session are.
 // At the browser's start the worker also asks Chrome to look for a new version
 // now rather than at its next round, hours later (Chrome may say "throttled").
-chrome.runtime.onStartup.addListener(async () => {
-  setBadge(await loadSession(), false);
+async function chromeStarted() {
+  /* Chrome starts with no proxy login kept: the records from its last run go. Only those: a login
+     answered for a restored tab before this event arrived is this run's, and stays (its time is
+     after this worker's start, which is Chrome's start). */
+  const boot = performance.timeOrigin - 5000;
+  void changeLogins((held) => {
+    for (const [a, r] of Object.entries(held)) if (!(r?.since >= boot)) delete held[a];
+  });
   chrome.runtime.requestUpdateCheck?.().catch(() => {});
-});
-chrome.runtime.onInstalled.addListener(async () => {
+  const session = await loadSession();
+  /* Reconnect when Chrome starts, off (Settings, round 5): Chrome starts on the person's own
+     address, and the switch connects when they want. On, as before, the connection goes on. */
+  if (session && (await optionGet("reconnect")) === false) return disconnect();
+  setBadge(session, false);
+}
+chrome.runtime.onStartup.addListener(() => void chromeStarted());
+// A copy that comes from a version with free proxies lets its free exit go once (retireFreeSession).
+void retireFreeSession();
+
+/* What Chrome opens when someone removes HProxy (1.0.7): one question on hproxy.com, why, answered
+   with one click or not at all (the monorepo's hproxy-website/components/extension/RemovedPage.tsx).
+   Counted like any page of the site, GoatCounter, no cookie; the address carries the version and
+   nothing else. Until then nothing ever said why people left (2026-11-09: 31 removals, no reviews).
+   build.ps1 refuses to pack while that page does not answer, so nobody lands on a 404. */
+/* Set only once the page answers (round 6): the page goes live with the website's next release,
+   which another session's work decides, and until then a removal opens nothing rather than a 404.
+   Looked at twice a day at most (this worker's start, the hourly alarm), never again once it
+   answered: from then on set at every start, no request. A plain HEAD to hproxy.com, nothing about
+   the person (PRIVACY.md). */
+const REMOVED_PAGE = "https://hproxy.com/extension/removed";
+const REMOVED_KEY = "hproxy_removed_page";
+const REMOVED_LOOK_MS = 12 * 60 * 60 * 1000;
+async function pointRemovalPage() {
+  try {
+    const url = `${REMOVED_PAGE}?v=${chrome.runtime.getManifest().version}`;
+    const known = (await chrome.storage.local.get(REMOVED_KEY))?.[REMOVED_KEY] || {};
+    if (known.live) {
+      await chrome.runtime.setUninstallURL(url);
+      return;
+    }
+    if (Date.now() - (known.lookedAt || 0) < REMOVED_LOOK_MS) return;
+    await chrome.storage.local.set({ [REMOVED_KEY]: { lookedAt: Date.now() } });
+    const res = await fetch(REMOVED_PAGE, { method: "HEAD", cache: "no-store", credentials: "omit" });
+    if (!res.ok) return;
+    await chrome.runtime.setUninstallURL(url);
+    await chrome.storage.local.set({ [REMOVED_KEY]: { live: true } });
+  } catch {
+    // No internet, or an older Chrome: the next look.
+  }
+}
+void pointRemovalPage();
+
+/* A fresh install (1.0.7): the welcome tab (welcome.html: pin it, open it). Most people find
+   HProxy in the Web Store's search and own no proxy yet; measured 2026-11-09, ~190 of 264 installs
+   in nine days never opened the popup at all. Until 1.0.9 the popup then asked once how to start
+   (your proxies or a free one); since 1.1.0 it opens on the paste box. An update opens nothing. */
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   setBadge(await loadSession(), false);
+  // The rating ask's week starts at the install, or at the update that brought it (noteGoodDay).
+  try {
+    const rate = (await chrome.storage.local.get(RATE_KEY))?.[RATE_KEY];
+    if (!rate?.since) await chrome.storage.local.set({ [RATE_KEY]: { ...rate, since: Date.now(), good: rate?.good || 0 } });
+  } catch {
+    /* asked a week after the next start instead */
+  }
+  if (reason !== "install") return;
+  try {
+    await chrome.tabs.create({ url: "welcome.html" });
+  } catch {
+    // No tab (a browser that refuses one): the popup's paste box is the start all the same.
+  }
 });
 
 /* The count of plans ending soon, kept true while nothing is connected: the
@@ -1687,8 +2430,11 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "hproxy-expiry") {
     refreshIdleBadge();
     void usageSendDue();
+    void pointRemovalPage();
   }
   if (alarm.name === WATCH_ALARM) lookAgain().catch(() => {});
+  if (alarm.name === ROTATE_ALARM) rotateNow().catch(() => {});
+
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.hproxy_byo) refreshIdleBadge();

@@ -5,6 +5,14 @@
    be tested without anyone's account:
      - `user` + `pass` set: answers 407 until the right login arrives,
        like every paid proxy.
+     - `logins` ({ user: password, ... }): a gateway with several sessions,
+       one address and a login each, as HProxy's own lines are. Every
+       request it lets through notes whose login it carried (stats.users),
+       so a test can tell which session Chrome really used. Every site it
+       carried is noted too (stats.targets), so a test can tell which proxy a
+       rule really sent a site through (routes.mjs, 1.2.0).
+     - `hosts` ({ name: address }): names only this proxy knows, so a test
+       can reach a site of its own by a name Chrome sends through the proxy.
      - `refuse`: hosts it answers 403 for, like a proxy that blocks some
        sites while working fine for everything else.
      - `stallMs`: for this long after it starts, a tunnel it accepted is held
@@ -19,10 +27,30 @@
 import http from "node:http";
 import net from "node:net";
 
-export function startTestProxy({ user = "", pass = "", refuse = [], stallMs = 0, port = 0 } = {}) {
+export function startTestProxy({ user = "", pass = "", oldPass = "", logins = null, refuse = [], stallMs = 0, port = 0, hosts = {} } = {}) {
+  const reach = (name) => (Object.hasOwn(hosts, name) ? hosts[name] : name);
+  /* oldPass: a password `user` had before, answered the way HProxy's gateway answers one since 2026-12-14, by name in
+     the 407's status line, so a test can tell the person is told so (failure.js ofLoginRefusal). */
+  const OLD_PASSWORD = "Old password, changed 2026-12-14 06:51 UTC";
+  const offersOld = (headers) => {
+    const h = headers["proxy-authorization"];
+    return !!oldPass && !!h?.startsWith("Basic ") && Buffer.from(h.slice(6), "base64").toString() === `${user}:${oldPass}`;
+  };
+  const reasonFor = (headers) => (offersOld(headers) ? OLD_PASSWORD : "Proxy Authentication Required");
   const wakeAt = Date.now() + stallMs;
-  const stats = { challenges: 0, accepted: 0, refused: 0, tunnels: 0 };
-  const expected = user ? `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}` : null;
+  /* tried: every user name a request offered, right or wrong, so a test can tell a password was
+     never sent where it does not belong (routes.mjs). */
+  const stats = { challenges: 0, accepted: 0, refused: 0, tunnels: 0, users: [], targets: [], tried: [] };
+  const accepts = logins || (user ? { [user]: pass } : null);
+  /** The user of a login this proxy accepts, or null. */
+  const userOf = (headers) => {
+    const h = headers["proxy-authorization"];
+    if (!accepts || !h?.startsWith("Basic ")) return null;
+    const raw = Buffer.from(h.slice(6), "base64").toString();
+    const at = raw.indexOf(":");
+    const u = raw.slice(0, at);
+    return at > 0 && Object.hasOwn(accepts, u) && accepts[u] === raw.slice(at + 1) ? u : null;
+  };
   /* rechallenge() makes the next request get a 407 in a NEW realm even with
      the right login. Chrome keeps logins per realm and sends a cached one
      unasked, so without this a second test on the same proxy never reaches
@@ -30,11 +58,16 @@ export function startTestProxy({ user = "", pass = "", refuse = [], stallMs = 0,
   let realm = "hproxy-test";
   let forceChallenge = false;
   const authorised = (headers) => {
-    if (expected && forceChallenge) {
+    const offered = headers["proxy-authorization"];
+    if (offered?.startsWith("Basic ")) stats.tried.push(Buffer.from(offered.slice(6), "base64").toString().split(":")[0]);
+    if (accepts && forceChallenge) {
       forceChallenge = false;
       return false;
     }
-    return !expected || headers["proxy-authorization"] === expected;
+    if (!accepts) return true;
+    const u = userOf(headers);
+    if (u) stats.users.push(u);
+    return !!u;
   };
   const blocked = (host) => refuse.some((h) => host === h || host.endsWith(`.${h}`));
 
@@ -42,7 +75,7 @@ export function startTestProxy({ user = "", pass = "", refuse = [], stallMs = 0,
     // Plain HTTP through a proxy: the request line carries the full URL.
     if (!authorised(req.headers)) {
       stats.challenges++;
-      res.writeHead(407, { "Proxy-Authenticate": `Basic realm="${realm}"`, "Content-Length": "0" });
+      res.writeHead(407, reasonFor(req.headers), { "Proxy-Authenticate": `Basic realm="${realm}"`, "Content-Length": "0" });
       return res.end();
     }
     let url;
@@ -58,9 +91,10 @@ export function startTestProxy({ user = "", pass = "", refuse = [], stallMs = 0,
       return res.end();
     }
     stats.accepted++;
+    stats.targets.push(url.hostname);
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !/^proxy-/i.test(k)));
     const upstream = http.request(
-      { host: url.hostname, port: url.port || 80, path: url.pathname + url.search, method: req.method, headers },
+      { host: reach(url.hostname), port: url.port || 80, path: url.pathname + url.search, method: req.method, headers },
       (up) => {
         res.writeHead(up.statusCode || 502, up.headers);
         up.pipe(res);
@@ -78,7 +112,7 @@ export function startTestProxy({ user = "", pass = "", refuse = [], stallMs = 0,
     if (!authorised(req.headers)) {
       stats.challenges++;
       socket.end(
-        `HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="${realm}"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
+        `HTTP/1.1 407 ${reasonFor(req.headers)}\r\nProxy-Authenticate: Basic realm="${realm}"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
       );
       return;
     }
@@ -92,9 +126,10 @@ export function startTestProxy({ user = "", pass = "", refuse = [], stallMs = 0,
     }
     stats.accepted++;
     stats.tunnels++;
+    stats.targets.push(host);
     const open = () => {
       if (socket.destroyed) return;
-      const upstream = net.connect(port, host, () => {
+      const upstream = net.connect(port, reach(host), () => {
         socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (head && head.length) upstream.write(head);
         upstream.pipe(socket);

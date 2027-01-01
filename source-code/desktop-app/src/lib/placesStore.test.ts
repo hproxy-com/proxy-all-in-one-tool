@@ -23,8 +23,11 @@ function pretendApp(over: Partial<PlacesBridge> = {}): PlacesBridge {
     describe: () => Promise.resolve(view(["a"])),
     describeGroup: () => Promise.resolve(view(["a"])),
     forget: () => Promise.resolve(view([])),
+    forgetMany: () => Promise.resolve(view([])),
     pick: (place) => Promise.resolve(view(["a"], { picked: place })),
     saveGroup: () => Promise.resolve({ view: view(["a"]), ids: ["g1"] }),
+    groupFrom: () => Promise.resolve({ view: view(["a"]), ids: ["g2"] }),
+    groupAdd: () => Promise.resolve({ view: view(["a"]), added: 1 }),
     forgetGroup: () => Promise.resolve(view(["a"])),
     check: (id) => Promise.resolve({ id, address: "x:1", name: "Not this", addedAt: 0, lastUsedAt: 0, uses: 0, last: { ok: true, at: 9 } }),
     ...over,
@@ -109,6 +112,34 @@ describe("the places store", () => {
     answer({ view: view(["stale"]), movedFromWindow: true });
     await reading;
     expect(s.snapshot().view.proxies).toEqual([]);
+  });
+
+  it("shows the answers of many checks in one change, and forgets many in one", async () => {
+    let asked: string[] = [];
+    const s = createPlacesStore(
+      pretendApp({
+        get: () => started(view(["a", "b", "c"])),
+        forgetMany: (gone) => {
+          asked = gone;
+          return Promise.resolve(view(["c"]));
+        },
+      }),
+      nothingOld,
+    );
+    await s.start();
+    let changes = 0;
+    s.subscribe(() => (changes += 1));
+    await Promise.all([s.check("a", true), s.check("b", true)]);
+    expect(changes).toBe(0);
+    expect(s.snapshot().view.proxies.map((p) => p.last?.ok)).toEqual([undefined, undefined, undefined]);
+    s.land();
+    expect(changes).toBe(1);
+    expect(s.snapshot().view.proxies.map((p) => p.last?.ok)).toEqual([true, true, undefined]);
+    s.land();
+    expect(changes).toBe(1);
+    await s.forgetMany(["a", "b"]);
+    expect(asked).toEqual(["a", "b"]);
+    expect(ids(s.snapshot().view)).toEqual(["c"]);
   });
 
   it("takes only what a check found, so a name given meanwhile stays", async () => {

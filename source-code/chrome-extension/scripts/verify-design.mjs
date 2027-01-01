@@ -58,8 +58,8 @@ const RULER = new Set([10, 11, 12, 13, 13.5, 15]);
 
 /* Stylesheets that must obey the rules. popup.js is scanned too: it sets
    colours inline via el.style.color = "var(--ok)". */
-const SHEETS = ["popup.css"];
-const SCRIPTS = ["popup.js", "analyzer.js"];
+const SHEETS = ["controls.css", "popup.css", "welcome.css", "proxies.css"];
+const SCRIPTS = ["popup.js", "analyzer.js", "welcome.js", "proxies.js"];
 
 const problems = [];
 const notes = [];
@@ -75,7 +75,7 @@ try {
   notes.push("tokens.css matches the website");
 } catch {
   problems.push(
-    "tokens.css  is STALE against hproxy-website/app/globals.css. " +
+    "tokens.css  is STALE against dashboard/app/globals.css. " +
       "Run: node scripts/sync-tokens.mjs",
   );
 }

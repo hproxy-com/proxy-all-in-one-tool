@@ -1,7 +1,7 @@
 /* ============================================================
    GENERATED FILE — DO NOT EDIT BY HAND.
 
-   Source:    hproxy-website/app/globals.css, and the computer app's files in this repo
+   Source:    dashboard/app/globals.css, and the computer app's files in this repo
    Regenerate: node scripts/sync-tokens.mjs   (build.ps1 runs this)
 
    Every colour the popup is allowed to use lives here, copied
@@ -52,6 +52,12 @@
   --wave-base: 126, 168, 255;
   --wave-crest: 214, 228, 255;
   --wave-glint: 64, 224, 208;
+
+  /* The logo: the H's blue from its top left to its bottom right, the word in ink. */
+  --logo-1: #3d7bff;
+  --logo-2: #0158ff;
+  --logo-3: #013599;
+  --logo-word: #0a1020;
 
   /* The computer app's, for what the website has no word for. */
   --raised: #f0f0f3;
@@ -117,4 +123,10 @@ html[data-theme="midnight"] {
   --danger-rgb: 255, 122, 122;
   --map-land: #1a2132;
   --map-lit: #1d55d6;
+
+  /* The logo on a dark ground: the H one step brighter, the word white. */
+  --logo-1: #6b9bff;
+  --logo-2: #3d7bff;
+  --logo-3: #0158ff;
+  --logo-word: #ffffff;
 }

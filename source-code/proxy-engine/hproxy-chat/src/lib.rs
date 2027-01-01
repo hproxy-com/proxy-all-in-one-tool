@@ -6,7 +6,9 @@
 //! opens, speaking its socket protocol: `session.hello`, answered by `session.ready` (the
 //! visitor's token, the open thread, whether someone is there, the brand's own words);
 //! `messages.history`; `message.send`; `message.read`; and what comes back by itself:
-//! `message.new`, `message.ack`, `typing.agent.*`, `agent.online_status`.
+//! `message.new`, `message.ack`, `typing.agent.*`, `agent.online_status`. A person signed in to the app with an
+//! hproxy.com account (2026-12-26) is vouched for with `session.identify` after every `session.ready`: the brand's
+//! server signs who they are (`Identity`), support sees the account, and their own thread follows them to any device.
 //!
 //! The app hands `Chat::new` where to tell what happens (the phone's event queue, the desktop
 //! window's "chat" event), and runs the socket on its own runtime (`open` returns it). Nothing
@@ -19,6 +21,7 @@
 //! only frames, it brings no TLS stack of its own.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,6 +51,50 @@ pub struct Visitor {
     pub agent: String,
 }
 
+/// Who the person is, as the brand's own server vouches for them: `email:user_id` signed with the chat's identity
+/// secret, which only the brand's server holds. hproxy.com hands it to an app signed in with an hproxy.com
+/// account (`GET /v1/app/chat-identity`), with the site the account was made on, signed apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub email: String,
+    pub user_id: String,
+    pub hmac: String,
+    pub signup_site: Option<String>,
+    pub signup_site_hmac: Option<String>,
+}
+
+impl Identity {
+    /// hproxy.com's claim, `{email, userId, hmac, signupSite?, signupSiteHmac?}`; None when it carries none (the chat's
+    /// keys are not set there: `{configured: false}`).
+    pub fn from_claim(claim: &Value) -> Option<Self> {
+        let text = |key: &str| {
+            claim
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
+        Some(Identity {
+            email: text("email")?,
+            user_id: text("userId")?,
+            hmac: text("hmac")?,
+            signup_site: text("signupSite"),
+            signup_site_hmac: text("signupSiteHmac"),
+        })
+    }
+
+    /// `session.identify`'s data, in the chat's words.
+    fn data(&self) -> Value {
+        let mut data = json!({ "email": self.email, "user_id": self.user_id, "hmac": self.hmac });
+        if let (Some(site), Some(mac)) = (&self.signup_site, &self.signup_site_hmac) {
+            data["signup_site"] = json!(site);
+            data["signup_site_hmac"] = json!(mac);
+        }
+        data
+    }
+}
+
 /// Where the app is told what happens: `{ "kind": "ready" | "history" | "message" | ... }`.
 type Sink = Arc<dyn Fn(Value) + Send + Sync>;
 
@@ -55,6 +102,10 @@ type Sink = Arc<dyn Fn(Value) + Send + Sync>;
 pub struct Chat {
     tell: Sink,
     outbox: Mutex<Option<mpsc::UnboundedSender<Value>>>,
+    /// Who the person is, when an account vouches for them (`identify`).
+    identity: Arc<Mutex<Option<Identity>>>,
+    /// A socket is open and the chat said `session.ready`: an identity set now goes out at once.
+    ready: Arc<AtomicBool>,
 }
 
 impl Chat {
@@ -62,6 +113,22 @@ impl Chat {
         Chat {
             tell: Arc::new(tell),
             outbox: Mutex::new(None),
+            identity: Arc::new(Mutex::new(None)),
+            ready: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Who the person is from now on (None: nobody vouches). Sent at once when the chat is ready, and after every
+    /// `session.ready` of a later socket; the chat then moves the session onto the person's own thread.
+    pub fn identify(&self, who: Option<Identity>) {
+        let frame = who
+            .as_ref()
+            .map(|w| json!({ "op": "session.identify", "id": IDENTIFY, "data": w.data() }));
+        *self.identity.lock().unwrap_or_else(|e| e.into_inner()) = who;
+        if let Some(f) = frame {
+            if self.ready.load(Ordering::SeqCst) {
+                let _ = self.send(f);
+            }
         }
     }
 
@@ -80,7 +147,13 @@ impl Chat {
         let (tx, rx) = mpsc::unbounded_channel();
         *slot = Some(tx);
         let tell = Arc::clone(&self.tell);
-        Some(run(token.filter(|t| !t.trim().is_empty()), visitor, rx, tell))
+        let talk = Talk {
+            token: token.filter(|t| !t.trim().is_empty()),
+            conversation: None,
+            identity: Arc::clone(&self.identity),
+            ready: Arc::clone(&self.ready),
+        };
+        Some(run(talk, visitor, rx, tell))
     }
 
     /// A frame for the chat: `{op, data}`, and an `id` when the app wants the answers to it (a
@@ -143,6 +216,35 @@ pub fn escaped(s: &str) -> String {
         .collect()
 }
 
+/// The id the app's `session.identify` goes out with: a refusal of it comes back with this id.
+const IDENTIFY: &str = "identify";
+
+/// What the chat's frames are read against, kept across sockets: the visitor token, the thread this socket is on, and
+/// who vouches for the person.
+struct Talk {
+    token: Option<String>,
+    conversation: Option<String>,
+    identity: Arc<Mutex<Option<Identity>>>,
+    ready: Arc<AtomicBool>,
+}
+
+impl Talk {
+    fn identity(&self) -> Option<Identity> {
+        self.identity.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The thread's messages, when the socket is on one.
+    fn history(&self) -> Option<Message> {
+        self.conversation.as_deref().map(|c| {
+            frame(
+                "messages.history",
+                "history",
+                json!({ "conversation_id": c, "limit": 60 }),
+            )
+        })
+    }
+}
+
 /// Why one socket ended.
 enum Ended {
     /// The app closed the chat.
@@ -151,10 +253,13 @@ enum Ended {
     Lost(String),
 }
 
-async fn run(mut token: Option<String>, visitor: Visitor, mut outbox: mpsc::UnboundedReceiver<Value>, tell: Sink) {
+async fn run(mut talk: Talk, visitor: Visitor, mut outbox: mpsc::UnboundedReceiver<Value>, tell: Sink) {
     let mut backoff = Duration::from_secs(1);
     loop {
-        match session(&mut token, &visitor, &mut outbox, &tell).await {
+        talk.conversation = None;
+        let ended = session(&mut talk, &visitor, &mut outbox, &tell).await;
+        talk.ready.store(false, Ordering::SeqCst);
+        match ended {
             Ended::Closed => return,
             Ended::Lost(why) => {
                 log::info!("chat lost: {why}");
@@ -196,7 +301,7 @@ fn frame(op: &str, id: &str, data: Value) -> Message {
 }
 
 async fn session(
-    token: &mut Option<String>,
+    talk: &mut Talk,
     visitor: &Visitor,
     outbox: &mut mpsc::UnboundedReceiver<Value>,
     tell: &Sink,
@@ -214,7 +319,7 @@ async fn session(
             "wss://{CHAT_HOST}/ws?role=visitor&workspace={WORKSPACE}&url={}",
             escaped(&visitor.page)
         );
-        if let Some(t) = token.as_deref() {
+        if let Some(t) = talk.token.as_deref() {
             url.push_str(&format!("&token={}", escaped(t)));
         }
         let mut request = url.into_client_request().map_err(|e| e.to_string())?;
@@ -259,7 +364,7 @@ async fn session(
                     Some(Err(e)) => return Ended::Lost(e.to_string()),
                 };
                 let Ok(envelope) = serde_json::from_str::<Value>(&text) else { continue };
-                if let Some(next) = read(&envelope, token, tell) {
+                if let Some(next) = read(&envelope, talk, tell) {
                     if let Err(e) = ws.send(next).await {
                         return Ended::Lost(e.to_string());
                     }
@@ -285,20 +390,23 @@ async fn session(
 }
 
 /// One frame from the chat, told to the app; returns a frame to send back, when one is due (the
-/// history of a thread the chat resumed).
-fn read(envelope: &Value, token: &mut Option<String>, tell: &Sink) -> Option<Message> {
+/// history of a thread the chat resumed, or the person's identity first when an account vouches for them).
+fn read(envelope: &Value, talk: &mut Talk, tell: &Sink) -> Option<Message> {
     let op = envelope.get("op").and_then(Value::as_str).unwrap_or_default();
     let data = envelope.get("data").cloned().unwrap_or(Value::Null);
     match op {
         "session.ready" => {
             if let Some(t) = data.get("visitor_token").and_then(Value::as_str) {
-                *token = Some(t.to_string());
+                talk.token = Some(t.to_string());
             }
             let conversation = data
                 .get("active_conversation")
                 .and_then(|c| c.get("id"))
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            talk.conversation = conversation.clone();
+            talk.ready.store(true, Ordering::SeqCst);
+            let token = &talk.token;
             let config = data.get("widget_config").cloned().unwrap_or(Value::Null);
             tell(json!({
                 "kind": "ready",
@@ -313,13 +421,28 @@ fn read(envelope: &Value, token: &mut Option<String>, tell: &Sink) -> Option<Mes
                     .or_else(|| config.get("reply_time_text").cloned())
                     .unwrap_or(Value::Null),
             }));
-            conversation.map(|c| {
-                frame(
-                    "messages.history",
-                    "history",
-                    json!({ "conversation_id": c, "limit": 60 }),
-                )
-            })
+            // Vouched for: the identity first, and the thread once the chat says which one is theirs.
+            match talk.identity() {
+                Some(who) => Some(frame("session.identify", IDENTIFY, who.data())),
+                None => talk.history(),
+            }
+        }
+        "session.identified" => {
+            // The chat moved the session onto the person's own thread, when they have one.
+            let moved = data
+                .get("active_conversation")
+                .and_then(|c| c.get("id"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let Some(id) = moved {
+                tell(json!({ "kind": "conversation", "conversation": { "id": id } }));
+                talk.conversation = Some(id);
+            }
+            tell(json!({
+                "kind": "identified",
+                "email": data.get("person").and_then(|p| p.get("email")).cloned().unwrap_or(Value::Null),
+            }));
+            talk.history()
         }
         "ack" => {
             if let Some(messages) = data.get("messages") {
@@ -353,6 +476,10 @@ fn read(envelope: &Value, token: &mut Option<String>, tell: &Sink) -> Option<Mes
         }
         "error" => {
             tell(json!({ "kind": "error", "id": envelope.get("id"), "error": data }));
+            // An identity the chat refused leaves the session as it was: its thread, as without one.
+            if envelope.get("id").and_then(Value::as_str) == Some(IDENTIFY) {
+                return talk.history();
+            }
             None
         }
         _ => None,
@@ -368,6 +495,27 @@ mod tests {
         let told = Arc::new(Mutex::new(Vec::new()));
         let into = Arc::clone(&told);
         (Arc::new(move |v| into.lock().unwrap().push(v)), told)
+    }
+
+    /// A socket's state, with nobody or someone vouched for.
+    fn talk(who: Option<Identity>) -> Talk {
+        Talk {
+            token: None,
+            conversation: None,
+            identity: Arc::new(Mutex::new(who)),
+            ready: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn sent(next: Option<Message>) -> Value {
+        let Some(Message::Text(t)) = next else {
+            panic!("a frame is due")
+        };
+        serde_json::from_str(&t).unwrap()
+    }
+
+    fn someone() -> Identity {
+        Identity::from_claim(&json!({ "email": "a@example.com", "userId": "u1", "hmac": "ab12" })).unwrap()
     }
 
     #[test]
@@ -408,7 +556,7 @@ mod tests {
     #[test]
     fn ready_keeps_the_token_and_asks_for_the_thread() {
         let (sink, told) = kept();
-        let mut token = None;
+        let mut talk = talk(None);
         let next = read(
             &json!({
                 "v": 1, "id": "x", "op": "session.ready",
@@ -419,10 +567,11 @@ mod tests {
                     "widget_config": { "agent_display_name": "HProxy support", "usual_reply_time": "1-3 minutes" }
                 }
             }),
-            &mut token,
+            &mut talk,
             &sink,
         );
-        assert_eq!(token.as_deref(), Some("vt_123"));
+        assert_eq!(talk.token.as_deref(), Some("vt_123"));
+        assert!(talk.ready.load(Ordering::SeqCst));
         let Some(Message::Text(t)) = next else {
             panic!("a history request is due")
         };
@@ -438,14 +587,76 @@ mod tests {
     #[test]
     fn a_fresh_visitor_asks_for_no_history() {
         let (sink, _) = kept();
-        let mut token = None;
+        let mut talk = talk(None);
         let next = read(
             &json!({ "op": "session.ready", "data": { "visitor_token": "vt_9" } }),
-            &mut token,
+            &mut talk,
             &sink,
         );
         assert!(next.is_none());
-        assert_eq!(token.as_deref(), Some("vt_9"));
+        assert_eq!(talk.token.as_deref(), Some("vt_9"));
+    }
+
+    #[test]
+    fn the_brains_claim_becomes_the_chats_identify() {
+        let who = Identity::from_claim(&json!({
+            "email": "a@example.com", "userId": "u1", "hmac": "ab12",
+            "signupSite": "hproxy.de", "signupSiteHmac": "cd34"
+        }))
+        .unwrap();
+        assert_eq!(
+            who.data(),
+            json!({ "email": "a@example.com", "user_id": "u1", "hmac": "ab12",
+                    "signup_site": "hproxy.de", "signup_site_hmac": "cd34" })
+        );
+        assert!(Identity::from_claim(&json!({ "configured": false })).is_none());
+        assert_eq!(someone().data().get("signup_site"), None, "no site, nothing about it");
+    }
+
+    #[test]
+    fn a_vouched_person_identifies_first_and_then_reads_their_own_thread() {
+        let (sink, told) = kept();
+        let mut talk = talk(Some(someone()));
+        let first = sent(read(
+            &json!({ "op": "session.ready", "data": { "visitor_token": "vt_1", "active_conversation": { "id": "conv_anon" } } }),
+            &mut talk,
+            &sink,
+        ));
+        assert_eq!(first["op"], "session.identify");
+        assert_eq!(first["id"], IDENTIFY);
+        assert_eq!(first["data"]["user_id"], "u1");
+        // The chat moved the session onto the person's own thread: that is the one read.
+        let next = sent(read(
+            &json!({ "op": "session.identified", "data": { "person": { "email": "a@example.com" }, "active_conversation": { "id": "conv_own" } } }),
+            &mut talk,
+            &sink,
+        ));
+        assert_eq!(next["op"], "messages.history");
+        assert_eq!(next["data"]["conversation_id"], "conv_own");
+        let told = told.lock().unwrap();
+        assert!(told
+            .iter()
+            .any(|t| t["kind"] == "conversation" && t["conversation"]["id"] == "conv_own"));
+        assert!(told
+            .iter()
+            .any(|t| t["kind"] == "identified" && t["email"] == "a@example.com"));
+    }
+
+    #[test]
+    fn a_refused_identity_keeps_the_thread_it_had() {
+        let (sink, _) = kept();
+        let mut talk = talk(Some(someone()));
+        let _ = read(
+            &json!({ "op": "session.ready", "data": { "active_conversation": { "id": "conv_anon" } } }),
+            &mut talk,
+            &sink,
+        );
+        let next = sent(read(
+            &json!({ "op": "error", "id": IDENTIFY, "data": { "code": "hmac_mismatch" } }),
+            &mut talk,
+            &sink,
+        ));
+        assert_eq!(next["data"]["conversation_id"], "conv_anon");
     }
 
     #[test]
@@ -486,16 +697,16 @@ mod tests {
         let (sink, told) = kept();
         let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
         let task = tokio::spawn(async move {
-            let mut token = None;
+            let mut talk = talk(None);
             let visitor = Visitor {
                 page: page("hproxy-app://windows", Some("website"), None),
                 agent: "HProxy Windows".into(),
             };
-            let ended = session(&mut token, &visitor, &mut rx, &sink).await;
+            let ended = session(&mut talk, &visitor, &mut rx, &sink).await;
             if let Ended::Lost(why) = &ended {
                 println!("lost: {why}");
             }
-            (matches!(ended, Ended::Closed), token)
+            (matches!(ended, Ended::Closed), talk.token)
         });
         let mut ready = false;
         for _ in 0..30 {

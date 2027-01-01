@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { speedOf } from "../../lib/connect";
 import { isMobile } from "../../lib/tauri";
 import PhoneSheet, { SheetItem } from "../phone/PhoneSheet";
-import { Icon, cx } from "../ui";
+import { Address, Icon, cx } from "../ui";
 
 /* One row for every list of places: My proxies, My lists, the free countries
    and their tested proxies, and Recent on Connect (2026-09-30, after reading
@@ -35,10 +35,10 @@ export type PlaceRowProps = {
   /** A chip before the speed: how many days a place has left. */
   tag?: ReactNode;
   state?: RowState;
+  /** Connected through it, and it stopped answering (rowState.ts, rowStopped). */
+  stopped?: boolean;
   /** The one the switch connects to while you are off (Quick change): a check on its right. */
   chosen?: boolean;
-  /** "bad": a place that failed its test, its mark in red. */
-  tone?: "bad";
   /** The relay runs through another place: the click word is "Switch here". */
   running: boolean;
   /** A connect or a stop is under way: a click waits for it. */
@@ -60,6 +60,11 @@ export type PlaceRowProps = {
   /** Select (since 2026-10-22, for deleting many at once): a tick box before the flag, a click
       ticks it and nothing connects; no ⋯ meanwhile. */
   select?: { on: boolean; onToggle: () => void };
+  /** Everything about one place stands beside the list (PlaceDetail.tsx): a click shows this one there, and a
+      double click connects, as does the button that comes up at the row's end. */
+  pick?: { on: boolean; onPick: () => void };
+  /** What the row stands for ("proxy", "group"), for styles that concern one kind only. */
+  rowKind?: string;
 };
 
 export default function PlaceRow(p: PlaceRowProps) {
@@ -76,18 +81,19 @@ export default function PlaceRow(p: PlaceRowProps) {
       )}
       <span className="lead">{p.lead}</span>
       <span className="text">
-        {p.editing ?? <span className={cx("name", p.mono && "num")}>{p.name}</span>}
+        {p.editing ?? <span className={cx("name", p.mono && "num")}>{typeof p.name === "string" ? <Address text={p.name} /> : p.name}</span>}
         {p.problem ? <span className="sub is-bad">{p.problem}</span> : p.sub ? <span className="sub">{p.sub}</span> : null}
       </span>
       {on ? (
-        <span className="state">
+        <span className="state" data-stopped={p.stopped || undefined}>
           <i aria-hidden="true" />
-          Connected
+          {/* Beside the list everything is said in full, so a narrow row keeps to a word. */}
+          {p.stopped ? "Not answering" : p.pick ? "Live" : "Connected"}
         </span>
       ) : state === "connecting" ? (
         <span className="word is-busy">Connecting…</span>
       ) : (
-        p.onConnect && !p.editing && !selecting && <span className="word">{p.running ? "Switch here" : "Connect"}</span>
+        p.onConnect && !p.editing && !selecting && !p.pick && <span className="word">{p.running ? "Switch here" : "Connect"}</span>
       )}
       {p.chosen && !on && state !== "connecting" && (
         <span className="chosen" title="The switch connects this one">
@@ -97,7 +103,8 @@ export default function PlaceRow(p: PlaceRowProps) {
       {p.tag != null && <span className="tag">{p.tag}</span>}
       {p.checking ? (
         <span className="speed num is-checking">Checking…</span>
-      ) : p.ms != null ? (
+      ) : p.ms != null && !p.stopped && !(on && p.pick) ? (
+        // The one in use keeps to its word beside the list, where its speed stands in full: room for its place.
         <Speed ms={p.ms} />
       ) : p.tag != null ? (
         // No speed to show: its room stays, so every row's chip stands in one column.
@@ -109,13 +116,14 @@ export default function PlaceRow(p: PlaceRowProps) {
   return (
     <div
       role="listitem"
+      data-row={p.rowKind}
       className={cx(
         "ux-place",
         on && "is-on",
         state === "connecting" && "is-connecting",
         p.expand?.open && "is-open",
-        p.tone === "bad" && "is-bad",
         p.select?.on && "is-ticked",
+        p.pick?.on && "is-picked",
       )}
     >
       <div className="line">
@@ -129,11 +137,18 @@ export default function PlaceRow(p: PlaceRowProps) {
           <button
             type="button"
             className="main"
-            onClick={clickable ? p.onConnect : undefined}
-            aria-disabled={clickable ? undefined : true}
+            onClick={p.pick ? p.pick.onPick : clickable ? p.onConnect : undefined}
+            onDoubleClick={p.pick && clickable ? p.onConnect : undefined}
+            aria-disabled={clickable || p.pick ? undefined : true}
+            aria-current={p.pick?.on || undefined}
             title={p.tooltip}
           >
             {body}
+          </button>
+        )}
+        {p.pick && !p.pick.on && clickable && (
+          <button type="button" className="quick" onClick={p.onConnect} tabIndex={-1}>
+            {p.running ? "Switch here" : "Connect"}
           </button>
         )}
         {p.expand && (

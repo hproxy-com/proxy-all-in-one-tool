@@ -3,23 +3,15 @@ import {
   applyLook,
   BACKGROUNDS,
   clearPicture,
-  CONNECT_LOOKS,
   DEFAULT_BACKGROUND,
-  DEFAULT_CONNECT_LOOK,
-  DEFAULT_HUB_STYLE,
-  HUB_STYLES,
   isBackground,
-  isConnectLook,
-  isHubStyle,
   loadPicture,
   lookAttributes,
   pictureSize,
-  previewConnectLook,
-  previewHubStyle,
   savePicture,
 } from "./look";
 import { COUNTRY_CELLS, GRID, LABELS } from "../components/connect/worldDots";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./settings";
+import { loadSettings } from "./settings";
 
 /* Vitest runs in node, which has no localStorage and no DOM. Tiny stand-ins. */
 const store = new Map<string, string>();
@@ -116,56 +108,6 @@ describe("the picture", () => {
 
 /* How a connection that is up looks: five crisp looks, one setting (they
    replaced the soft Halo, Orbit and Aurora). */
-describe("connected looks", () => {
-  it("has the default first in the list Settings shows", () => {
-    expect(CONNECT_LOOKS[0][0]).toBe(DEFAULT_CONNECT_LOOK);
-    expect(DEFAULT_SETTINGS.connectLook).toBe(DEFAULT_CONNECT_LOOK);
-    expect(CONNECT_LOOKS.map(([l]) => l).sort()).toEqual(["card", "dots", "line", "map", "rings"]);
-  });
-
-  it("keeps a picked look and reads an unknown one as the default", () => {
-    saveSettings({ ...DEFAULT_SETTINGS, connectLook: "rings" });
-    expect(loadSettings().connectLook).toBe("rings");
-    store.set("hproxy-checker-settings", JSON.stringify({ connectLook: "halo", look: "d-2026-09-23" }));
-    expect(loadSettings().connectLook).toBe(DEFAULT_CONNECT_LOOK);
-    expect(isConnectLook("halo")).toBe(false);
-  });
-
-  it("shows a look in the browser preview only for a real name", () => {
-    expect(previewConnectLook("?demo=connect&look=map")).toBe("map");
-    expect(previewConnectLook("?look=aurora")).toBeNull();
-    expect(previewConnectLook("")).toBeNull();
-  });
-});
-
-/* The H in the middle of the route: a button, a switch, or the small sign
-   it was before. Its own setting, next to the connected looks. */
-describe("the H in the middle", () => {
-  it("is a button by default, and the list Settings shows starts with it", () => {
-    expect(DEFAULT_HUB_STYLE).toBe("button");
-    expect(HUB_STYLES[0][0]).toBe(DEFAULT_HUB_STYLE);
-    expect(DEFAULT_SETTINGS.hubStyle).toBe(DEFAULT_HUB_STYLE);
-    expect(HUB_STYLES.map(([h]) => h).sort()).toEqual(["button", "small", "switch"]);
-  });
-
-  it("keeps a picked style, and settings saved before it existed get the default", () => {
-    saveSettings({ ...DEFAULT_SETTINGS, hubStyle: "switch" });
-    expect(loadSettings().hubStyle).toBe("switch");
-    store.set("hproxy-checker-settings", JSON.stringify({ connectLook: "map", look: "d-2026-09-23" }));
-    expect(loadSettings().hubStyle).toBe(DEFAULT_HUB_STYLE);
-    store.set("hproxy-checker-settings", JSON.stringify({ hubStyle: "knob", look: "d-2026-09-23" }));
-    expect(loadSettings().hubStyle).toBe(DEFAULT_HUB_STYLE);
-    expect(isHubStyle("knob")).toBe(false);
-  });
-
-  it("shows a style in the browser preview only for a real name", () => {
-    expect(previewHubStyle("?demo=connect&hub=switch")).toBe("switch");
-    expect(previewHubStyle("?hub=knob")).toBeNull();
-    expect(previewHubStyle("")).toBeNull();
-  });
-});
-
-/* The Map look's dots (made by scripts/world-dots.mjs from Natural Earth). */
 describe("the world as dots", () => {
   const cells = (cc: string) => (COUNTRY_CELLS[cc] ?? "").split(",").filter(Boolean).map((c) => parseInt(c, 36));
 

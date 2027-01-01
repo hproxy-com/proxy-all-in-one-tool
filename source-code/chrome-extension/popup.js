@@ -1,30 +1,18 @@
 /* ============================================================
-   HProxy popup — TWO SURFACES.
+   HProxy popup: a proxy connector and a proxy analyzer at once.
 
-   The brief (2026-08-02): a proxy connector and a proxy analyzer at
-   once, and a second surface for the free rotating exits.
+   Connect your own proxy, and see immediately what it is actually doing.
+   Connecting and analyzing are one motion.
 
-   Split by what you came to do, not by screen size:
-
-     Proxies   connect your own proxy or an HProxy plan, and see
-               immediately what it is actually doing. Connecting and
-               analyzing are one motion.
-     Free      free rotating exits by country. One tap, no decisions.
-               (Its code still says "vpn": the surface's id, not a word
-               anyone reads.)
-
-   Proxies opens first by default, because that is what most people are
-   here for. Settings can flip it, and the popup remembers where you
-   were unless you pin one.
-
-   ── A PROXY CONNECTOR, NOT A FREE VPN (2026-10-12) ───────────────────
-   The popup connects your own proxies first; the free exits are the extra.
+   ── A PROXY CONNECTOR (2026-10-12, and only that since 1.1.0) ──────────
    popup.html: on top the computer app's Connect page made small, the dot map
    with the H switch on it, the state in words over it and where you appear
    under it; under that, in a list of its own that scrolls, the checks in one
-   line that opens, then the tabs, My proxies first. A saved proxy, a country
-   or the fastest free one is a row you connect with one click. Settings is a
-   page behind the gear. Until 1.0.6 a white page with a round power button.
+   line that opens, then My proxies. A saved proxy is a row you connect with
+   one click. Settings is a page behind the gear. Until 1.0.6 a white page
+   with a round power button. Until 1.0.9 a second tab held free public
+   proxies by country; since 1.1.0 the extension is the connector for your
+   own proxies.
 
    Every element lookup still goes through `el()`, which returns null for
    anything the markup does not render, and every write checks first, so
@@ -37,27 +25,22 @@
 import { analyze } from "./analyzer.js";
 import { parseLine } from "./line.js";
 import { httpTwinPort } from "./gateways.js";
-import { COUNTRY_CELLS, GRID, LABELS, OTHER_LAND } from "./world.js";
+import { COUNTRY_CELLS, LABELS, OTHER_LAND } from "./world.js";
+import { PITCH, dots } from "./map.js";
 import { riseIn, rollDigits, slideIn, unfold } from "./motion.js";
 
 /* A saved proxy's last day, read the way the worker reads it (expiry.js, a
    plain script popup.html loads before this module). */
 const { cleanDate, todayHere, daysLeft, expiryOf, dayWords, SOON } = globalThis.HPROXY_EXPIRY;
+/* What a saved proxy is (places.js, a plain script popup.html loads before this module): its
+   address with its login's user, so sessions on one gateway stay apart (1.0.7). */
+const P = globalThis.HPROXY_PLACES;
 const { parts: failureParts } = globalThis.HPROXY_FAILURE;
 /* A saved proxy's name and note are kept as long as the computer app's
    library keeps them (proxy-engine/hproxy-places, library.rs). */
 const MAX_NAME = 60;
 const MAX_NOTE = 500;
 
-const API = "https://hproxy.com";
-
-/* "Your HProxy plans" needs "Sign in with HProxy", whose server route is not
-   live yet (the sign-in page answers 404). Until it is, the block stays
-   hidden and nothing asks for a sign-in. Switching it on is this line plus
-   "identity" back in manifest.json's permissions (the sign-in window is
-   chrome.identity.launchWebAuthFlow); the store refuses a permission that
-   nothing uses, so it is out while this is false. */
-const PLANS_LIVE = false;
 
 /* ── element access, skin-tolerant ──────────────────────────────────── */
 
@@ -82,32 +65,27 @@ function on(id, event, handler) {
 
 /* ── state ──────────────────────────────────────────────────────────── */
 
-let countries = [];
-let favCountries = [];
-let countryFilter = "";
 let savedFilter = "";
-/* My proxies' order: "recent" (as kept, the newest on top) or "expiring"
-   (the soonest last day on top, the ended ones above all). Kept between
-   openings. */
+/* My proxies' order, one of the four of "Your proxies" (places.js SAVED_SORTS: recently used,
+   fastest first, by name, expires soonest), chosen in the title row (1.2.0; until then a link
+   switched between newest and soonest last day). Kept between openings. */
 let savedSort = "recent";
 const SORT_KEY = "hproxy_saved_sort";
-let connectingCC = null;
-/* Quick Connect was pressed and has not answered yet. */
-let connectingQuick = false;
 /* The saved proxy pressed last, until the worker answers ("host:port"). */
 let connectingKey = null;
 let active = null;
-/* The worker is testing an exit or a proxy right now (from the last status). */
+/* The worker is testing a proxy right now (from the last status). */
 let busyNow = false;
-/* The worker is testing free exits right now (from the last status). */
+/* The worker is trying the next proxy of a group right now, New IP (from the last status). */
 let searchingNow = false;
 /* Where the switch goes when pressed: the last place connected to. */
 let lastTarget = null;
-let surface = "proxies";
-let settings = { firstSurface: "proxies", pinSurface: false };
 let analyzing = false;
 /* The last status had a connection whose checks mean something (refreshStatus). */
 let wasCheckable = false;
+/* Signed in with HProxy (1.2.0, drawAccount): the plans card shows, and the empty list stops
+   offering the sign-in. */
+let signedIn = false;
 
 /* ── storage ────────────────────────────────────────────────────────── */
 
@@ -188,11 +166,12 @@ function setSub(words, ip = "") {
 }
 
 /* The house's marks (square ends, like the H), drawn inline. */
+const OUT_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" /></svg>`;
+const LIST_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h1M4.5 12h1M4.5 17.5h1" /></svg>`;
 const GLOBE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>`;
 const KEY_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="m11 12 8-8m-3 3 2.5 2.5M13.5 9.5 16 12" /></svg>`;
 const CROSS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" /></svg>`;
 const PEN_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10.5-10.5-4-4L4.5 15.5z" /><path d="m12.5 7.5 4 4" /></svg>`;
-const STAR_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1-4.5-4.2 6.1-.8z" /></svg>`;
 const H_SVG = `<svg class="solid" viewBox="0 0 22 26" aria-hidden="true"><path d="M0 0V0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0V0Z" /><rect x="14.2188" width="7.21633" height="26" /><path d="M7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349V26Z" /></svg>`;
 
 /** Where you appear: the exit's flag, or a globe when its country is not known yet. */
@@ -208,23 +187,13 @@ function setNowFlag(cc) {
 /* The computer app's dot map in the popup's top: the same world
    (world.js, generated from the app's data), one path of dots for the land
    and one for the country lit, used under the flood and on it. A dot is a line
-   of no length with round ends. A camera moves it: the world at rest, the
-   country brought over the words once you are on it. */
-const PITCH = 384 / GRID.cols;
+   of no length with round ends (map.js draws them, shared with the welcome
+   tab). A camera moves it: the world at rest, the country brought over the
+   words once you are on it. */
 /* Where the world rests, under the bar on top. */
 const WORLD_VIEW = "translate(-38.4px, 22px) scale(1.2)";
 /* Where the camera brings a country (the pin, popup.css), and how close. */
 const PIN = { x: 192, y: 34, scale: 1.7 };
-
-function dots(cells) {
-  let path = "";
-  for (const cell of cells.split(",")) {
-    const n = parseInt(cell, 36);
-    const row = Math.floor(n / GRID.cols);
-    path += `M${(((n % GRID.cols) + 0.5) * PITCH).toFixed(1)} ${((row + 0.5) * PITCH).toFixed(1)}h0`;
-  }
-  return path;
-}
 
 /* A country's dots. Many fall between the cells of a map this coarse (the
    Netherlands, Singapore, Hong Kong): those are one dot, where they are. */
@@ -260,8 +229,8 @@ function placeOnMap(cc, fly) {
   conn?.style.setProperty("--cam", view);
 }
 
-/* The place connected last: kept after every connect. A saved proxy of yours is also kept on
-   its own, so a free country connected since never hides it from the switch. */
+/* The place connected last: kept after every connect, and the saved proxy of yours on its own
+   (until 1.0.9 a free country connected since could not hide it from the switch that way). */
 const LAST_KEY = "hproxy_last_target";
 const LAST_OWN_KEY = "hproxy_last_own";
 let lastOwn = null;
@@ -278,29 +247,50 @@ async function rememberTarget(target) {
    words too. */
 const ADD_FIRST = "Add your proxies first to start connecting!";
 
-/* What the switch connects: your saved proxy used last, else the newest one you saved. Never a
-   free proxy by itself (since 2026-10-17): free ones connect from the Free tab. Null: none
+/* What the switch connects: your saved proxy used last, else the newest one you saved. Null: none
    saved. The apps' rule (hproxy-places switch_place). */
 function switchTarget(list) {
-  const key = lastOwn?.key ?? (lastTarget?.kind === "pin" ? lastTarget.key : null);
-  return (key && list.find((x) => `${x.host}:${x.port}` === key)) || list[0] || null;
+  // One rule with the on/off shortcut (places.js, switchTargetOf); a key written before 1.0.7 still finds its proxy.
+  return P.switchTargetOf(list, lastOwn, lastTarget);
 }
 
 /* The switch. Connected, or still connecting: back to your own address. Otherwise your own
    proxy (switchTarget); with none, the place to paste them, and why. */
 async function toggleConnection() {
   if (active || busyNow) return doDisconnect();
+  // The place connected last was one of your HProxy plans (1.2.0): that plan again, same choices.
+  const plan = planTarget();
+  if (plan) return connectPlan(plan);
   const target = switchTarget(await store.get("local", "hproxy_byo", []));
   if (target) return connectSaved(target);
-  setSurface("proxies");
-  byoMsg(ADD_FIRST, "info");
-  el("byoInput")?.focus();
+  // Nothing of yours saved, signed in: the plan the card shows.
+  if (signedIn && currentPlan()) return connectPlan();
+  // Nothing to connect: the line under the switch says what it needs, and Add proxies is the way (1.2.1).
+  text("heroHint", ADD_FIRST);
+  show("heroHint", true);
+  el("addFirst")?.focus();
+}
+
+/* Free proxies are gone (1.1.0). A copy that updated while it was on one was put back on its own
+   address by the worker (background.js, retireFreeSession), which leaves a note: said once, here.
+   (The first start's "How do you want to start?" went with them: it asked between your own proxies
+   and a free one, and the paste box with "No proxies yet? Get some" is the start now.) */
+const FREE_GONE_KEY = "hproxy_free_gone";
+async function drawFreeGone() {
+  const gone = await store.get("local", FREE_GONE_KEY, null);
+  if (!gone) return;
+  await chrome.storage.local.remove(FREE_GONE_KEY);
+  byoMsg("Free proxies are gone from the extension: they kept going dead. You are on your own address now. Paste a proxy of yours to connect.", "info");
 }
 
 /** Where the switch goes, in words: your saved proxy by its name when it has one; null with none. */
 function nextWords() {
+  const plan = planTarget();
+  if (plan) return planWords(plan);
   const target = switchTarget(savedList);
-  return target ? target.name || `${target.host}:${target.port}` : null;
+  if (target) return target.name || `${target.host}:${target.port}`;
+  const card = signedIn ? cardTarget() : null;
+  return card ? planWords(card) : null;
 }
 
 /* Off, the switch's title and the line under it say where it goes; on, the
@@ -310,9 +300,67 @@ function paintNext() {
   const sw = el("connSwitch");
   const next = nextWords();
   if (sw) sw.title = sw.getAttribute("aria-checked") === "true" ? "Disconnect" : next ? `Connect to ${next}` : ADD_FIRST;
-  text("heroHint", next ? `Connects to ${next}` : ADD_FIRST);
+  /* The line under the switch speaks only when it is pressed with nothing to connect
+     (toggleConnection): where it goes is the row under the top (1.2.1, drawThrough). */
+  text("heroHint", ADD_FIRST);
   // Off, the map lights the country the switch would take you to, as far as it is known.
-  if (!active) placeOnMap(switchTarget(savedList)?.country, false);
+  if (!active) placeOnMap((planTarget() || switchTarget(savedList))?.country, false);
+  drawThrough();
+}
+
+/* ── Connected through (1.2.1, the app's Connect page made small) ───────
+   Since 1.2.1 logical and simple, few words and few buttons, the way the app looks. Under the top, one
+   row: what the switch connects through (the connection in use, else the place it goes back to: a
+   plan, a saved proxy, or the plans card's choice); "Change" opens "Where to", where proxies are
+   chosen, pasted and added (openWhere). With nothing to connect: the one way in, Add proxies ("Your
+   proxies" on its box), and the sign-in for an HProxy customer. */
+function drawThrough() {
+  if (!el("throughRow")) return;
+  let lead = "";
+  let name = "";
+  if (active) {
+    if (active.plan) {
+      lead = H_SVG;
+      name = planWords({ name: active.plan.name, country: active.plan.country });
+    } else {
+      const x = P.findSaved(savedList, activeKey());
+      lead = flagImg(x?.country || active.country);
+      name = x?.name || (x ? `${x.host}:${x.port}` : active.label || activeKey() || "");
+    }
+  } else {
+    const plan = planTarget();
+    const saved = plan ? null : switchTarget(savedList);
+    const card = plan || saved || !signedIn ? null : cardTarget();
+    if (plan || card) {
+      lead = H_SVG;
+      name = planWords(plan || card);
+    } else if (saved) {
+      lead = flagImg(saved.country);
+      name = saved.name || `${saved.host}:${saved.port}`;
+    }
+  }
+  const has = !!name;
+  show("throughRow", has);
+  show("startBox", !has && !busyNow);
+  show("startSignIn", !has && !signedIn);
+  text("throughLabel", active ? "Connected through" : "Connects through");
+  text("throughName", name);
+  const leadNode = el("throughLead");
+  if (leadNode && leadNode.dataset.lead !== lead) {
+    leadNode.innerHTML = lead;
+    leadNode.dataset.lead = lead;
+  }
+}
+
+/** "Where to": a page of its own behind Change, as Settings is behind the gear. */
+function openWhere(open) {
+  const main = el("main");
+  const where = el("where");
+  if (!main || !where || where.hidden === !open) return;
+  if (open) where.style.minHeight = `${main.offsetHeight}px`;
+  main.hidden = open;
+  where.hidden = !open;
+  slideIn(open ? where : main, open ? "right" : "left");
 }
 
 /* ── status ─────────────────────────────────────────────────────────── */
@@ -320,7 +368,6 @@ function paintNext() {
 /* A proxy that stopped: what that means right now. */
 function stoppedWords(a) {
   if (a.ownAddress) return "You are on your own address until it answers.";
-  if (a.mode === "vpn") return "This exit stopped working. Try New IP or another one.";
   return a.killSwitch ? "Kill switch on: pages wait until it answers." : "It stopped answering.";
 }
 
@@ -328,8 +375,8 @@ async function refreshStatus({ rerunAnalysis = false } = {}) {
   const was = active?.exitIp;
   const res = await send({ type: "status" });
   active = res?.active || null;
-  /* The worker is testing free exits right now (Quick Connect, New IP, or a
-     heal). Nothing has moved yet: pages stay where they were until one passes. */
+  /* The worker is trying the next proxy of the group in use (New IP). Nothing
+     has moved yet: pages stay where they were until it passes. */
   const searching = !!res?.searching;
   /* A proxy of their own is being tried once, right after connecting. */
   const testing = !!res?.testing;
@@ -364,7 +411,8 @@ async function refreshStatus({ rerunAnalysis = false } = {}) {
      come first. */
   const lit = on_ || busyNow;
   el("connSwitch")?.setAttribute("aria-checked", String(lit));
-  show("heroHint", !lit);
+  // The row under the top names where the switch goes (1.2.1); the line under it only speaks when needed.
+  show("heroHint", false);
   paintNext();
 
   /* Where you appear, while there is a connection. Its checks only while
@@ -390,9 +438,21 @@ async function refreshStatus({ rerunAnalysis = false } = {}) {
     setSub("Disable your other proxy or VPN extension, then reconnect.");
     show("newIpBtn", false);
   } else if (on_ && refused) {
-    /* Reads exactly like a dead proxy otherwise, and the fix is the password. */
-    textRise("statusTitle", "Login refused");
-    setSub("The proxy refused the login. Check the username and password.");
+    /* Reads exactly like a dead proxy otherwise, and the fix is the password. In the proxy's own words when it gave
+       them (failure.js ofLoginRefusal): HProxy's gateway names an old password and when it changed (2026-12-14), and
+       a plan connected from the account gets its new password by being connected again. */
+    const why = active.loginRefusedWhy && active.loginRefusedWhy !== globalThis.HPROXY_FAILURE.LOGIN_REFUSED ? active.loginRefusedWhy : "";
+    const said = failureParts(why);
+    if (said.name === "Old password") {
+      textRise("statusTitle", "Old password");
+      setSub(`${said.detail}. ${active.plan ? "Connect the plan again: that brings its new password." : "Paste the current password from your dashboard."}`);
+    } else if (said.name) {
+      textRise("statusTitle", said.name);
+      setSub(`${said.detail}.`);
+    } else {
+      textRise("statusTitle", "Login refused");
+      setSub("The proxy refused the login. Check the username and password.");
+    }
     show("newIpBtn", false);
   } else if (silent) {
     /* No answer yet: while the worker still asks it again (background.js,
@@ -410,26 +470,33 @@ async function refreshStatus({ rerunAnalysis = false } = {}) {
   } else if (on_) {
     textRise("statusTitle", failing ? failure.name || "Stopped working" : "Connected");
     const ip = active.exitIp || active.host;
-    const kind = active.mode === "vpn" ? "free proxy" : "your proxy";
-    const said = [where, kind].filter(Boolean).join(" · ");
-    if (searching) setSub("finding a new exit", ip);
+    // Where you appear; what you are connected through is the row under the top (1.2.1, drawThrough).
+    const said = where;
+    if (searching) setSub(active.plan ? "getting a new IP from your plan" : "trying the next one of the group", ip);
     else if (testing) setSub("testing the connection", ip);
     else if (failing) setSub(stoppedWords(active));
+    /* Chrome keeps another login for this address and could not be made to forget it (background.js,
+       heldLoginAt and makeRoomFor; measured 2026-11-10): said, so nobody believes they are on a
+       session they are not on. */
+    else if (active.firstLogin) setSub(`Still on ${active.firstLogin}: Chrome keeps one login per address until it restarts`, ip);
     else setSub(said, ip);
-    show("newIpBtn", active.mode === "vpn");
+    // New IP: the next of your proxy's group, when it has another (1.0.7); a plan's line always has a next (1.2.0).
+    show("newIpBtn", active.mode === "pin" && (!!active.plan || P.pasteRing(savedList, activeKey()).length > 0));
+    const newIpBtn = el("newIpBtn");
+    if (newIpBtn) newIpBtn.title = active.plan ? "A new IP from your plan" : "The next proxy of the same group";
   } else if (busyNow) {
     textRise("statusTitle", "Connecting");
-    setSub(searching ? "Your pages stay where they are until one passes." : "Finding out which protocol it speaks");
+    setSub(searching ? "Your pages stay where they are until it passes." : "Finding out which protocol it speaks");
     show("newIpBtn", false);
   } else {
     textRise("statusTitle", "Not connected");
     show("newIpBtn", false);
   }
 
-  markQuick();
-  markCountryStates();
   markSavedStates();
   followWaiting();
+  void drawSiteNow();
+  paintPlanGo();
 
   /* Checked again when asked, when the exit changed, or when the connection
      just became one to check (a proxy that answered late); not on every
@@ -594,122 +661,16 @@ async function applyFix(id, btn) {
   await runAnalysis();
 }
 
-/* ── surfaces ───────────────────────────────────────────────────────── */
-
-/* The tabs are the computer app's Proxies parts (2026-10-12): words on a
-   hairline, the current one in ink with the H's crossbar under it, which
-   slides to the one you press, and the page under it comes in from that
-   tab's side. Until then they were a track with a sliding blue pill. The
-   order of the tabs decides the side. */
-const SURFACES = ["proxies", "vpn"];
-
-/** Put the crossbar under the current tab: at once, or sliding there. */
-function placeBar(slide) {
-  const bar = el("tabsBar");
-  const on = document.querySelector("#surfaces > .tab.is-on");
-  if (!bar || !on) return;
-  if (!slide) bar.dataset.still = "";
-  bar.style.transform = `translateX(${on.offsetLeft}px)`;
-  bar.style.width = `${on.offsetWidth}px`;
-  if (!slide) requestAnimationFrame(() => requestAnimationFrame(() => delete bar.dataset.still));
-}
-
-function setSurface(next, still = false) {
-  const from = SURFACES.indexOf(next) > SURFACES.indexOf(surface) ? "right" : "left";
-  const moved = next !== surface;
-  surface = next;
-  document.querySelectorAll("#surfaces > [data-surface]").forEach((btn) => {
-    const on = btn.dataset.surface === next;
-    btn.classList.toggle("is-on", on);
-    btn.setAttribute("aria-selected", String(on));
-  });
-  placeBar(moved && !still);
-  show("surface-proxies", next === "proxies");
-  show("surface-vpn", next === "vpn");
-  if (moved && !still) slideIn(el(`surface-${next}`), from);
-  if (!settings.pinSurface) store.set("local", "hproxy_last_surface", next);
-}
-
-/* ── VPN: countries ─────────────────────────────────────────────────── */
-
-/* The list is shown from the last answer at once (kept for this browser
-   session), then refreshed. It used to wait for the network on every open,
-   AFTER the connection checks had finished: measured 2026-09-23, about 0.9 s
-   before the VPN tab showed a single country. */
-const COUNTRIES_KEY = "hproxy_countries";
-async function loadCountries() {
-  if (!countries.length) {
-    try {
-      const kept = (await chrome.storage.session.get(COUNTRIES_KEY))?.[COUNTRIES_KEY];
-      if (Array.isArray(kept) && kept.length) {
-        countries = kept;
-        renderFavs();
-        renderCountries();
-      }
-    } catch {
-      /* first open of the session: the network answers below */
-    }
-  }
-  try {
-    const res = await fetch(`${API}/api/vpn/countries`, { headers: { Accept: "application/json" } });
-    const data = await res.json();
-    const fresh = (Array.isArray(data?.countries) ? data.countries : []).filter((c) =>
-      /^[A-Za-z]{2}$/.test(c.country_code || ""),
-    );
-    if (fresh.length || !countries.length) countries = fresh;
-    chrome.storage.session.set({ [COUNTRIES_KEY]: countries }).catch(() => {});
-  } catch {
-    // Offline or refused: keep what is on screen rather than blank it.
-  }
-  renderFavs();
-  renderCountries();
-}
-
-function renderCountries() {
-  const list = el("countryList");
-  if (!list) return;
-  const q = countryFilter.trim().toLowerCase();
-  list.textContent = "";
-  if (!countries.length) {
-    list.innerHTML = `<p class="hint">No countries right now. Press Refresh.</p>`;
-    return;
-  }
-  const matches = countries.filter(
-    (c) =>
-      !q ||
-      ccName(c.country_code).toLowerCase().includes(q) ||
-      c.country_code.toLowerCase().includes(q),
-  );
-  if (!matches.length) {
-    list.innerHTML = `<p class="hint">No country matches "${escapeHtml(countryFilter.trim())}".</p>`;
-    return;
-  }
-  const favSet = new Set(favCountries.map((c) => c.toUpperCase()));
-  for (const c of matches) {
-    const cc = c.country_code.toUpperCase();
-    list.appendChild(countryRow(cc, c.count, favSet.has(cc)));
-  }
-  markCountryStates();
-}
-
-/* The count is free IPs in that country, not places: "2497 locations" for
-   the United States promised cities that do not exist. */
-function ipCount(count) {
-  const n = Math.max(0, Number(count) || 0);
-  return `${n.toLocaleString("en-US")} IP${n === 1 ? "" : "s"}`;
-}
-
 /* ── the rows you connect through ──────────────────────────────────────
-   A saved proxy, a country and the fastest free proxy are the same kind of
-   row: what it is on the left, how it stands on the right. Pressing one
-   connects it; pressing the one in use disconnects. At rest a row is only
-   its name and its second line; pointed at, it says Connect (popup.css). */
+   A saved proxy is a row: what it is on the left, how it stands on the
+   right. Pressing one connects it; pressing the one in use disconnects. At
+   rest a row is only its name and its second line; pointed at, it says
+   Connect (popup.css). */
 
 const SPIN = `<span class="spin"></span>`;
 
 /* The last press that did not connect: its row says why in place of its
-   second line, until the next press. `at` is "quick", a country code, or a
-   saved proxy's "host:port". */
+   second line, until the next press. `at` is a saved proxy's key. */
 let failedAt = null;
 
 /** A press that went nowhere: remember why, for its row to say. */
@@ -751,149 +712,18 @@ function pressable(row, press) {
 /* A press elsewhere is waiting for its answer: until it comes, the row in
    use stays in use (pages stay where they are until the new one passes) and
    is not the one connecting. */
-const pressedElsewhere = (self) =>
-  (self !== "quick" && connectingQuick) || (!!connectingCC && connectingCC !== self) || (!!connectingKey && connectingKey !== self);
-
-/* A country: its flag, its name, how many free IPs it has, and a star to
-   keep it on top. */
-function countryRow(cc, count, faved) {
-  const row = document.createElement("div");
-  row.className = "row";
-  row.dataset.cc = cc;
-  row.dataset.meta = ipCount(count);
-  row.innerHTML =
-    `<span class="row-lead">${flagImg(cc)}</span>` +
-    `<span class="row-main">` +
-    `<span class="row-name">${escapeHtml(ccName(cc))}</span>` +
-    `<span class="row-meta">${escapeHtml(row.dataset.meta)}</span>` +
-    `</span>` +
-    `<button type="button" class="row-star${faved ? " on" : ""}" title="${faved ? "Remove from favorites" : "Keep it on top"}" aria-pressed="${faved}">${STAR_SVG}</button>` +
-    `<span class="row-go">Connect</span>`;
-  pressable(row, () => connectCountry(cc));
-  row.querySelector(".row-star").addEventListener("click", (e) => {
-    e.stopPropagation();
-    toggleFavCountry(cc);
-  });
-  return row;
-}
-
-/* The country you picked says so. A Quick Connect that lands in a country
-   marks its own row, not that country's: one row in use, never two. */
-function pickedCountry() {
-  return active && active.mode === "vpn" && lastTarget?.kind === "vpn" && lastTarget.country
-    ? String(lastTarget.country).toUpperCase()
-    : null;
-}
-
-function markCountryStates() {
-  const picked = pickedCountry();
-  document.querySelectorAll(".row[data-cc]").forEach((row) => {
-    const cc = row.dataset.cc;
-    const inUse = picked === cc;
-    markRow(row, {
-      turning: connectingCC === cc || (inUse && searchingNow && !pressedElsewhere(cc)),
-      inUse,
-      broken: inUse && !!active.failing,
-      failed: failedAt?.at === cc,
-    });
-  });
-}
-
-/* The fastest free proxy: any country, the first exit that passes. Its
-   second line says where it landed. */
-function markQuick() {
-  const row = el("quickBtn");
-  if (!row) return;
-  const inUse = !!active && active.mode === "vpn" && lastTarget?.kind === "vpn" && !lastTarget.country;
-  const turning = connectingQuick || (inUse && searchingNow && !pressedElsewhere("quick"));
-  const broken = inUse && !!active.failing;
-  const failed = failedAt?.at === "quick";
-  markRow(row, { turning, inUse, broken, failed });
-  const where = inUse && active.country ? ccName(String(active.country).toUpperCase()) : "";
-  text(
-    "quickSub",
-    turning
-      ? "Testing free proxies"
-      : inUse
-        ? broken
-          ? "This exit stopped working"
-          : where
-            ? `Now in ${where}`
-            : `Now on ${active.exitIp}`
-        : failed
-          ? failedAt.error
-          : "Any country, tested before you use it",
-  );
-}
-
-async function connectCountry(cc) {
-  cc = cc.toUpperCase();
-  if (pickedCountry() === cc && !active.failing) return doDisconnect();
-  show("byoMsg", false);
-  connectingCC = cc;
-  failedAt = null;
-  markQuick();
-  markCountryStates();
-  const r = await send({ type: "vpnConnect", country: cc, protocol: "" });
-  connectingCC = null;
-  noteFailure(cc, r);
-  if (r?.ok) await rememberTarget({ kind: "vpn", country: cc });
-  await refreshStatus({ rerunAnalysis: true });
-}
-
-async function toggleFavCountry(cc) {
-  cc = cc.toUpperCase();
-  const has = favCountries.map((c) => c.toUpperCase()).includes(cc);
-  favCountries = has
-    ? favCountries.filter((c) => c.toUpperCase() !== cc)
-    : [cc, ...favCountries].slice(0, 20);
-  await store.set("sync", "hproxy_fav_countries", favCountries);
-  renderFavs();
-  renderCountries();
-}
-
-function renderFavs() {
-  const list = el("favList");
-  show("favHead", favCountries.length > 0);
-  if (!list) return;
-  list.textContent = "";
-  if (!favCountries.length) return;
-  const counts = new Map(countries.map((c) => [c.country_code.toUpperCase(), c.count]));
-  for (const fav of favCountries) {
-    const cc = fav.toUpperCase();
-    list.appendChild(countryRow(cc, counts.get(cc) ?? 0, true));
-  }
-  markCountryStates();
-}
+const pressedElsewhere = (self) => !!connectingKey && connectingKey !== self;
 
 /* ── connect actions ────────────────────────────────────────────────── */
 
-async function quickConnect() {
-  const inUse = !!active && active.mode === "vpn" && lastTarget?.kind === "vpn" && !lastTarget.country;
-  if (inUse && !active.failing) return doDisconnect();
-  show("byoMsg", false);
-  connectingQuick = true;
-  failedAt = null;
-  markQuick();
-  markCountryStates();
-  const r = await send({ type: "vpnConnect", country: "", protocol: "" });
-  connectingQuick = false;
-  noteFailure("quick", r);
-  if (r?.ok) await rememberTarget({ kind: "vpn", country: "" });
-  await refreshStatus({ rerunAnalysis: true });
-}
-
 async function newIp() {
   const btn = el("newIpBtn");
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Finding";
-  }
-  const r = await send({ type: "vpnNewIp" });
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = "New IP";
-  }
+  if (btn) btn.disabled = true;
+  text("newIpWords", "Finding");
+  // The next of your proxy's group (background.js, ownNewIp).
+  const r = await send({ type: "ownNewIp" });
+  if (btn) btn.disabled = false;
+  text("newIpWords", "New IP");
   await refreshStatus({ rerunAnalysis: true });
   // "Nothing else passed, you are still on X" is an answer, not a failure.
   if (r?.active?.note) setSub(r.active.note);
@@ -913,8 +743,8 @@ async function doDisconnect() {
    something the extension can work out by itself.
 
    ── Which protocol it speaks is found in THIS browser ──
-   The worker tries the proxy the way it tries a free exit: only its probe
-   goes through the proxy, the person's pages stay where they are, and the
+   The worker tries the proxy on a lane of its own: only its probe goes
+   through the proxy, the person's pages stay where they are, and the
    first protocol that brings an answer back is the one used (background.js,
    pinFind). The line and its password never leave the browser. (Until
    version 1.0 the line, login included, went to our server's checker to
@@ -946,19 +776,9 @@ function parseByo(str) {
   return parseLine(str);
 }
 
-/* The protocols to try, in order.
-
-   ⚠️ Chrome CANNOT send a username/password to a SOCKS proxy: chrome.proxy has
-   no way to carry SOCKS auth, and onAuthRequired never fires for SOCKS. So a
-   proxy line that carries credentials goes over HTTP first; SOCKS5 is tried
-   after it only for a proxy locked to the person's IP, which ignores the
-   login. Without a login SOCKS5 goes first, as it carries everything
-   cleanly. The protocol the line itself names (socks5://...) is tried
-   before all of them: a socks5:// port usually speaks nothing else. */
-function schemesToTry(hint, hasAuth) {
-  const order = hasAuth ? ["http", "socks5"] : ["socks5", "http", "socks4"];
-  return [...new Set([hint, ...order].filter(Boolean))].slice(0, 3);
-}
+/* The protocols to try, in order: places.js (shared with the "Your proxies" page since 1.0.7).
+   ⚠️ Chrome cannot send a login to a SOCKS proxy, so a line with a login goes over HTTP first. */
+const schemesToTry = P.schemesToTry;
 
 
 /* The note under the field speaks of the proxy pasted last ("host:port"):
@@ -967,6 +787,108 @@ function schemesToTry(hint, hasAuth) {
    connecting (`pasting`): the session then is still the one before. */
 let byoNoteKey = null;
 let pasting = false;
+
+/* ── A list pasted in the popup (1.1.0) ─────────────────────────────────
+   A list is pasted right here, no new tab. Every line is kept at once and tested by the worker (testList with save), which
+   writes each answer onto its saved proxy, so nothing is lost when the popup closes meanwhile: the
+   rows show the answers as they come, and the line under the box counts them. Afterwards the ones
+   that did not answer can go in one press. A full list keeps what fits and says so (places.js,
+   keepProxies); a line that is no proxy is named. The "Your proxies" page keeps its own review. */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let listTest = null; // { run, planned, ok, failed: [keys], done }
+
+async function pasteList(text) {
+  const { items, bad } = P.readLines(P.listLines(text), parseLine, httpTwinPort);
+  if (!items.length) return byoMsg(bad.length ? `None of these lines is a proxy (${bad[0].why}).` : "Nothing to add.", "bad");
+  const at = Date.now();
+  const entries = items.map((it) => ({
+    host: it.host,
+    port: it.port,
+    username: it.username,
+    password: it.password,
+    schemeGuess: it.schemes[0] || "http",
+    addedAt: at,
+  }));
+  const r = await send({ type: "savedEdit", op: "keep", entries });
+  if (!r?.ok) return byoMsg(`Nothing was added: ${r?.error || "the extension did not answer"}. Try again.`, "bad");
+  const input = el("byoInput");
+  if (input) input.value = "";
+  const kept = new Set(r.kept || []);
+  const keptItems = items.filter((it) => kept.has(it.key));
+  const refused = (r.refused || []).length;
+  const said = [
+    refused ? `${refused} did not fit: ${P.MAX_SAVED.toLocaleString("en-US")} is the most, remove some first.` : "",
+    bad.length ? `${bad.length} ${bad.length === 1 ? "line is" : "lines are"} no proxy.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (!keptItems.length) return byoMsg(said || "Nothing new to add.", "bad");
+  show("byoRemoveDead", false);
+  let t = await send({ type: "testList", items: keptItems, save: true });
+  // A test still running (Test all on the "Your proxies" page): asked again a few times, never for long.
+  for (let i = 0; i < 20 && !t?.ok && /running already/.test(t?.error || ""); i++) {
+    await sleep(300);
+    t = await send({ type: "testList", items: keptItems, save: true });
+  }
+  if (!t?.ok) {
+    listTest = null;
+    return byoMsg(`${keptItems.length} saved. They were not tested: ${t?.error || "the extension did not answer"}. ${said}`.trim(), "info");
+  }
+  /* Kept but not tested, and why (the worker's testPlan): past the first P.REVIEW_TESTS lines; more
+     sessions of one gateway than Chrome can test one login at a time; other logins at the address
+     of the proxy in use. A gateway list of 100 sessions tests 3 and says so of the other 97. */
+  const notTested = Array.isArray(t.notTested) ? t.notTested : [];
+  const atYours = notTested.filter(([, why]) => why === P.ON_YOUR_CONNECTION).length;
+  const ofGateway = notTested.length - atYours;
+  const pastCap = Math.max(0, keptItems.length - P.REVIEW_TESTS);
+  const untested = [
+    ofGateway ? `${ofGateway} more ${ofGateway === 1 ? "session" : "sessions"} of a gateway kept without a test: ${P.SESSIONS_PER_GATEWAY} of each are tested.` : "",
+    atYours ? `${atYours} at the address you're connected to kept without a test.` : "",
+    pastCap ? `${pastCap} past the first ${P.REVIEW_TESTS} kept without a test.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const sayAll = [said, untested].filter(Boolean).join(" ");
+  if (!t.testing) {
+    listTest = null;
+    return byoMsg(`${keptItems.length} saved. ${sayAll}`.trim(), "info");
+  }
+  listTest = { run: t.run, planned: t.testing, ok: 0, failed: [], done: false, said: sayAll };
+  countFeature("checker");
+  drawListTest();
+}
+
+function drawListTest() {
+  if (!listTest) return;
+  const { planned, ok, failed, done, said } = listTest;
+  const answered = ok + failed.length;
+  const head = done
+    ? `${ok} of ${planned} ${planned === 1 ? "works" : "work"}${failed.length ? `, ${failed.length} did not answer` : ""}.`
+    : `Testing ${Math.min(answered + 1, planned)} of ${planned}${ok ? `: ${ok} ${ok === 1 ? "works" : "work"} so far` : ""}. You can close this meanwhile.`;
+  byoMsg(`${head}${said ? ` ${said}` : ""}`, done && !ok ? "bad" : "info");
+  text("byoRemoveDeadWords", `Remove the ${failed.length} that did not answer`);
+  show("byoRemoveDead", done && failed.length > 0);
+}
+
+function onListTest(msg) {
+  if (!listTest || msg.run !== listTest.run) return;
+  if (msg.type === "listTest") {
+    if (msg.result?.ok) listTest.ok += 1;
+    else listTest.failed.push(msg.key);
+  } else if (msg.type === "listTestDone") {
+    listTest.done = true;
+  }
+  drawListTest();
+}
+
+async function removeDeadOfList() {
+  const keys = listTest?.failed || [];
+  if (!keys.length) return;
+  const r = await send({ type: "savedEdit", op: "remove", keys });
+  show("byoRemoveDead", false);
+  byoMsg(r?.ok ? `Removed ${keys.length}. ${listTest.ok} kept.` : `Nothing was removed: ${r?.error || "the extension did not answer"}.`, r?.ok ? "info" : "bad");
+  listTest = null;
+}
 
 function byoMsg(message, kind, key = null) {
   const node = el("byoMsg");
@@ -1013,7 +935,7 @@ async function pasteConnect() {
     parsed.port = twin;
     parsed.scheme = "http";
   }
-  const key = `${parsed.host}:${parsed.port}`;
+  const key = P.keyOf(parsed);
   const twinNote = twin ? ` Chrome cannot log in over SOCKS5, so it goes through the same line's HTTP port ${twin}.` : "";
   const tried = twin ? ["http"] : schemesToTry(parsed.scheme, hasAuth);
   const test = await send({
@@ -1047,16 +969,19 @@ async function pasteConnect() {
     ? " Chrome cannot send a SOCKS login, so this only works if the proxy is locked to your IP instead."
     : "";
   byoMsg(
-    found
-      ? `It answered over ${proxy.scheme.toUpperCase()}. Connecting.${twinNote}${socksNote}`
-      : `No answer yet. Connecting over ${proxy.scheme.toUpperCase()} and asking it again.${twinNote}${socksNote}`,
+    // Another login at the address in use cannot be tried beside it (background.js, pinFind).
+    found?.switching
+      ? `Same address as your connection: switching it to this login.${twinNote}${socksNote}`
+      : found
+        ? `It answered over ${proxy.scheme.toUpperCase()}. Connecting.${twinNote}${socksNote}`
+        : `No answer yet. Connecting over ${proxy.scheme.toUpperCase()} and asking it again.${twinNote}${socksNote}`,
     "info",
     key,
   );
   const r = await send({
     type: "pinConnect",
     proxy,
-    label: `${proxy.host}:${proxy.port}`,
+    label: P.keyOf(proxy),
     exitIp: found?.exitIp || proxy.host,
     country: found?.country || "",
     // Kept in the saved list by the worker if it answers later (background.js, keepSaved).
@@ -1079,21 +1004,25 @@ async function pasteConnect() {
   const refused = !!r.active?.loginRefused;
   const answered = r.active?.verified !== false;
   const country = r.active?.country || found?.country || "";
-  if (!refused && answered) {
-    await saveByo({ ...proxy, country });
-    await rememberTarget({ kind: "pin", key: `${proxy.host}:${proxy.port}` });
-  }
+  // Kept by the list's one writer; a full list keeps nothing new and it is said (places.js, LIST_FULL).
+  const saving = !refused && answered ? await saveByo({ ...proxy, country }) : { kept: false, why: "" };
+  const kept = saving.kept;
+  if (kept) await rememberTarget({ kind: "pin", key: P.keyOf(proxy) });
   const where = country ? ` · ${ccName(country)}` : "";
   waitingFor = null;
   if (refused) byoMsg("The proxy refused the login. Check the username and password. Not saved.", "bad", key);
   else if (!answered) {
-    waitingFor = { key: `${proxy.host}:${proxy.port}`, how };
+    waitingFor = { key: P.keyOf(proxy), how };
     byoMsg(`Connected over ${how}. Nothing came back yet, so it is asked again in a moment and saved once it answers.${socksNote}`, "info", key);
+  } else if (!kept) {
+    byoMsg(`Connected over ${how}${where}. Not saved: ${saving.why}`, "warn", key);
   } else {
     byoMsg(`Connected over ${how}${where}. Saved.${twinNote}`, "ok", key);
     // It lives in the list now: the field is free for the next one.
     const input = el("byoInput");
     if (input) input.value = "";
+    // Connected and kept: back to the top, which shows it (1.2.1). Anything else stays said here.
+    openWhere(false);
   }
   await refreshStatus({ rerunAnalysis: true });
 }
@@ -1106,14 +1035,16 @@ let waitingFor = null;
 function followWaiting() {
   if (!waitingFor) return;
   const key = waitingFor.key;
-  const same = !!active && active.mode === "pin" && `${active.host}:${active.port}` === key;
+  const same = !!active && active.mode === "pin" && activeKey() === key;
   if (!same) {
     waitingFor = null;
     return;
   }
   if (active.verified === true) {
     const where = active.country ? ` · ${ccName(active.country)}` : "";
-    byoMsg(`Connected over ${waitingFor.how}${where}. It answered, and it is saved.`, "ok", key);
+    // The worker kept it, or found the list full (background.js, keepSaved: notKept).
+    if (active.notKept) byoMsg(`Connected over ${waitingFor.how}${where}. It answered. Not saved: ${active.notKept === "full" ? P.LIST_FULL : "it could not be written. Connect it again to keep it."}`, "warn", key);
+    else byoMsg(`Connected over ${waitingFor.how}${where}. It answered, and it is saved.`, "ok", key);
     waitingFor = null;
   } else if (!active.rechecking) {
     byoMsg(`Connected over ${waitingFor.how}, but nothing came back through it. Check the address and the login. Not saved.`, "bad", key);
@@ -1121,21 +1052,55 @@ function followWaiting() {
   }
 }
 
-/** Store a proxy in the saved list, newest first, no duplicates. Pasted
-    again, it keeps what was written about it (its name, last day and note). */
+/** Store a proxy in the saved list, newest first, no duplicates. Pasted again, it keeps what was
+    written about it (its name, last day and note). The worker writes it (background.js,
+    savedChange); false when the list was full and it was not kept. */
 async function saveByo(proxy) {
-  const list = await store.get("local", "hproxy_byo", []);
-  const key = `${proxy.host}:${proxy.port}`;
-  const before = list.find((x) => `${x.host}:${x.port}` === key);
-  const next = [{ ...before, ...proxy, label: key }, ...list.filter((x) => `${x.host}:${x.port}` !== key)].slice(0, 50);
-  await store.set("local", "hproxy_byo", next);
+  const r = await send({
+    type: "savedEdit",
+    op: "keep",
+    entries: [{ ...proxy, last: { ok: true, at: Date.now(), cc: proxy.country ? String(proxy.country).toLowerCase() : undefined } }],
+  });
+  // Why it was not kept, in words: a full list, or what went wrong writing it.
+  if (!r?.ok) return { kept: false, why: `it could not be written (${r?.error || "the extension did not answer"}). Try again.` };
+  return r.refused?.length ? { kept: false, why: P.LIST_FULL } : { kept: true };
+}
+
+/** What the session running now is, as a saved proxy's key (the worker's status carries it since
+    1.0.7; host:port before). */
+const activeKey = () => (active ? active.key || `${active.host}:${active.port}` : null);
+
+/* The "Your proxies" page (proxies.html, 1.0.7), the computer app's My proxies: a whole list, a
+   file, every option of each proxy. The tab already open comes forward, else a new one opens. A list
+   pasted into the field goes with it, through session storage, which the page reads and empties. */
+const INCOMING_KEY = "hproxy_incoming";
+async function openManager({ text = "", adding = false, hash = "" } = {}) {
+  if (text || adding) await chrome.storage.session.set({ [INCOMING_KEY]: { text, at: Date.now() } });
+  const url = chrome.runtime.getURL("proxies.html");
+  // A part of the page to open at: "account", its account dialog (1.2.0; the page opens it on the hash).
+  const to = hash ? `${url}#${hash}` : url;
+  try {
+    const open = ((await chrome.runtime.getContexts?.({ contextTypes: ["TAB"] })) || []).find((c) => String(c.documentUrl || "").startsWith(url));
+    if (open?.tabId >= 0) {
+      await chrome.tabs.update(open.tabId, hash ? { active: true, url: to } : { active: true });
+      if (open.windowId >= 0) await chrome.windows.update(open.windowId, { focused: true });
+      window.close();
+      return;
+    }
+  } catch {
+    // An older Chrome: a new tab.
+  }
+  await chrome.tabs.create({ url: to });
+  window.close();
 }
 
 /** Connect to a saved proxy, and make it the place the switch goes back to.
     One past its last day connects all the same (plans get extended) and
     says so. */
 async function connectSaved(x) {
-  const key = `${x.host}:${x.port}`;
+  const key = P.keyOf(x);
+  // Chosen in "Where to": back to the top, which shows it connecting, as in the app (1.2.1).
+  openWhere(false);
   show("byoMsg", false);
   if (cleanDate(x.expires) && expiryOf(x.expires)?.tone === "bad") {
     byoMsg(`Its plan ended on ${dayWords(x.expires)}. Connecting anyway.`, "warn", key);
@@ -1143,8 +1108,6 @@ async function connectSaved(x) {
   connectingKey = key;
   failedAt = null;
   markSavedStates();
-  markQuick();
-  markCountryStates();
   const r = await send({
     type: "pinConnect",
     proxy: { scheme: x.scheme, host: x.host, port: x.port, username: x.username, password: x.password },
@@ -1160,31 +1123,30 @@ async function connectSaved(x) {
 
 /** Whether the session running now is this saved proxy. */
 function isSavedOn(x) {
-  return !!active && String(active.host) === String(x.host) && String(active.port) === String(x.port);
+  return !!active && activeKey() === P.keyOf(x);
 }
 
-/* The saved rows follow the session the way the country rows do
-   (markCountryStates): refreshStatus calls this on every change, so a
-   disconnect from the switch or the worker never leaves a row saying
+/* The saved rows follow the session: refreshStatus calls this on every
+   change, so a disconnect from the switch or the worker never leaves a row saying
    Connected. A proxy in use that refused the login or has not answered says
    so on its row as the header does. The note "Connected over …" goes with
    the session it described. */
 function markSavedStates() {
   document.querySelectorAll("#byoList .row[data-key]").forEach((row) => {
     const key = row.dataset.key;
-    const inUse = !!active && `${active.host}:${active.port}` === key;
+    const inUse = !!active && activeKey() === key;
     const silent = inUse && active.mode === "pin" && active.verified === false;
     markRow(row, {
       turning: connectingKey === key || (inUse && silent && !!active.rechecking && !pressedElsewhere(key)),
       inUse,
       broken: inUse && (!!active.loginRefused || silent),
-      brokenWord: inUse && active.loginRefused ? "Login refused" : failureParts(active?.why).name || "No answer",
+      brokenWord: inUse && active.loginRefused ? failureParts(active.loginRefusedWhy || "").name || "Login refused" : failureParts(active?.why).name || "No answer",
       failed: failedAt?.at === key,
     });
   });
   const note = el("byoMsg");
   if (note && !note.hidden && !pasting) {
-    const onKey = active ? `${active.host}:${active.port}` : null;
+    const onKey = activeKey();
     const elsewhere = !!byoNoteKey && !!onKey && onKey !== byoNoteKey;
     if (elsewhere || (!active && !busyNow && note.classList.contains("ok"))) note.hidden = true;
   }
@@ -1199,14 +1161,18 @@ const firstLine = (note) => (note ? String(note).split("\n")[0].trim() : "");
    speaks and the first line of its note. Pointed at, it offers Connect, the
    pencil for its name, last day and note, and the × that removes it. */
 function savedRow(x, today = todayHere()) {
-  const key = `${x.host}:${x.port}`;
+  const key = P.keyOf(x);
   const cc = /^[A-Za-z]{2}$/.test(x.country || "") ? String(x.country).toUpperCase() : "";
   const left = cleanDate(x.expires) ? expiryOf(x.expires, today) : null;
   const called = x.name || key;
+  /* How its last check went (1.0.7, the "Your proxies" page's Test all and the worker's connects):
+     a failure by its name, in red, as the computer app's rows say it. */
+  const failed = x.last && x.last.ok === false ? failureParts(x.last.why).name || "Not answering" : "";
   const row = document.createElement("div");
   row.className = "row";
   row.dataset.key = key;
-  row.dataset.meta = [x.name ? key : "", cc ? ccName(cc) : "", (x.scheme || "http").toUpperCase(), firstLine(x.note)]
+  // The login's user tells sessions on one gateway apart.
+  row.dataset.meta = [x.name ? P.addressOf(x) : "", x.username ? `login ${x.username}` : "", cc ? ccName(cc) : "", (x.scheme || "http").toUpperCase(), firstLine(x.note)]
     .filter(Boolean)
     .join(" · ");
   if (x.note) row.title = x.note;
@@ -1221,6 +1187,7 @@ function savedRow(x, today = todayHere()) {
     (left
       ? `<span class="row-days" data-tone="${left.tone}" title="Last day: ${escapeHtml(dayWords(x.expires, today))}">${left.words}</span>`
       : "") +
+    (failed ? `<span class="row-bad" title="${escapeHtml(x.last.why || "")}">${escapeHtml(failed)}</span>` : "") +
     `<span class="row-meta">${escapeHtml(row.dataset.meta)}</span>` +
     `</span>` +
     `</span>` +
@@ -1235,18 +1202,14 @@ function savedRow(x, today = todayHere()) {
   });
   row.querySelector(".row-del").addEventListener("click", async (e) => {
     e.stopPropagation();
-    const current = await store.get("local", "hproxy_byo", []);
-    await store.set(
-      "local",
-      "hproxy_byo",
-      current.filter((y) => !(y.host === x.host && String(y.port) === String(x.port))),
-    );
+    // This one only, never the other sessions at its address; the worker writes it (savedChange).
+    await send({ type: "savedEdit", op: "remove", keys: [key] });
     // The storage listener draws the list again.
   });
   return row;
 }
 
-/* Every proxy that worked, newest first. The tab counts them; past six a
+/* Every proxy that worked, newest first. The title over them counts them; past six a
    search box finds one. */
 let savedList = [];
 
@@ -1256,9 +1219,9 @@ async function renderByoList() {
   if (count) {
     count.textContent = savedList.length ? String(savedList.length) : "";
     count.hidden = !savedList.length;
-    placeBar(false);
   }
   show("savedSearchBox", savedList.length > 6);
+  show("savedOrder", savedList.length > 1);
   drawExpiryNote();
   drawSaved();
   // A name given meanwhile: the line under the switch says it.
@@ -1274,20 +1237,32 @@ function drawSaved() {
   if (!list) return;
   const caretIn = !!document.activeElement?.closest?.(".row-editor");
   list.textContent = "";
+  // Manage your proxies, once there is something to manage (1.2.1).
+  show("openManager", savedList.length > 0);
   if (!savedList.length) {
     editing = null;
-    // Someone who has proxies pastes them (2026-10-17: no "try a free one" line); the free ones
-    // keep their own tab.
-    list.innerHTML = `<p class="hint">Paste a proxy above. Each one that works is kept here.</p><p class="hint">No proxies yet? <a class="link-btn" href="https://hproxy.com/pricing" target="_blank" rel="noopener">Get some on hproxy.com</a></p>`;
+    /* Someone who has proxies pastes them; someone without gets the way to some, as two buttons:
+       proxies that work, and the free list on hproxy.com (free proxies only as a way to the website;
+       the extension's own free proxies left with 1.1.0). */
+    /* One blue button over the list, Add proxies; these are plain ones, at full size (1.2.1: the
+       buttons before were small and unclear). */
+    list.innerHTML =
+      `<p class="hint">Add proxies opens the page to paste a list or drop a file. Each one is tested right here, in this browser.</p>` +
+      `<div class="empty-ways"><p class="empty-ask">No proxies yet?</p><div class="btn-row">` +
+      `<a class="btn" href="https://hproxy.com/residential-proxies?utm_source=chrome-extension&amp;utm_medium=extension&amp;utm_content=empty-list" target="_blank" rel="noopener">Get proxies${OUT_SVG}</a>` +
+      `<a class="btn" href="https://hproxy.com/free-proxy-list?utm_source=chrome-extension&amp;utm_medium=extension&amp;utm_content=empty-list-free" target="_blank" rel="noopener">Free proxy list${OUT_SVG}</a>` +
+      `</div></div>` +
+      // Bought from HProxy (1.2.0): signed in, the plans connect from the card over this list.
+      (signedIn
+        ? ""
+        : `<div class="empty-ways"><p class="empty-ask">Have an HProxy plan?</p><div class="btn-row">` +
+          `<button type="button" class="btn" id="emptySignIn">${H_SVG}Sign in with HProxy</button>` +
+          `</div></div>`);
+    list.querySelector("#emptySignIn")?.addEventListener("click", openAccount);
     return;
   }
-  const q = savedFilter.trim().toLowerCase();
-  const words = (x) =>
-    `${x.name || ""} ${x.host}:${x.port} ${x.country ? ccName(x.country) : ""} ${x.scheme || "http"} ${x.note || ""}`.toLowerCase();
-  // YYYY-MM-DD orders as text the way it orders as days; ties keep the kept order.
-  const lastDay = (x) => cleanDate(x.expires) || "9999";
-  const ordered = savedSort === "expiring" ? [...savedList].sort((a, b) => lastDay(a).localeCompare(lastDay(b))) : savedList;
-  const matches = ordered.filter((x) => !q || words(x).includes(q));
+  const q = savedFilter.trim();
+  const matches = P.matchSaved(P.sortSaved(savedList, savedSort), q, ccName);
   if (!matches.length) {
     editing = null;
     list.innerHTML = `<p class="hint">None of your proxies matches "${escapeHtml(savedFilter.trim())}".</p>`;
@@ -1295,19 +1270,35 @@ function drawSaved() {
   }
   const today = todayHere();
   let editRow = null;
-  for (const x of matches) {
+  /* A hundred rows at most (1.0.8): measured 2026-11-10, a popup drawing 1,000 saved proxies built
+     31,348 elements and opened 0.3 s later than with 300. The search still finds every one, the one
+     connected and the one being edited are always drawn, and the rest are a click away. */
+  const shown = matches.slice(0, POPUP_ROWS);
+  for (const x of matches.slice(POPUP_ROWS)) {
+    const k = P.keyOf(x);
+    if (k === activeKey() || k === editing?.key) shown.push(x);
+  }
+  for (const x of shown) {
     const row = savedRow(x, today);
     if (editing?.key === row.dataset.key) editRow = row;
     list.appendChild(row);
+  }
+  const more = matches.length - shown.length;
+  if (more > 0) {
+    const line = document.createElement("p");
+    line.className = "hint more-saved";
+    line.innerHTML = `<span>${more.toLocaleString("en-US")} more ${q ? "match" : "saved"}</span><button type="button" class="btn btn--sm" id="moreSaved">${LIST_SVG}All your proxies</button>`;
+    list.appendChild(line);
+    line.querySelector("#moreSaved").addEventListener("click", () => void openManager());
   }
   if (editRow) placeEditor(editRow, caretIn ? "back" : "none");
   else editing = null;
   markSavedStates();
 }
+const POPUP_ROWS = 100;
 
 /* Over the list once any saved proxy has a last day: how many plans end
-   within three days and how many have ended, else when the next one ends;
-   and the switch between newest first and the soonest last day first. */
+   within three days and how many have ended, else when the next one ends. */
 function drawExpiryNote() {
   const box = el("expiryNote");
   const said = el("expiryWords");
@@ -1324,11 +1315,6 @@ function drawExpiryNote() {
   if (ended) parts.push(`<span data-tone="bad">${ended} ${ended === 1 ? "has" : "have"} expired</span>`);
   if (!parts.length) parts.push(`The next plan ends on ${escapeHtml(dayWords([...dated].sort()[0], today))}`);
   said.innerHTML = parts.join(" · ");
-  const sort = el("expirySort");
-  if (sort) {
-    sort.textContent = savedSort === "expiring" ? "Newest first" : "Soonest first";
-    sort.title = savedSort === "expiring" ? "Show the proxies saved last on top" : "Show the soonest last day on top";
-  }
 }
 
 /* ── a saved proxy's name, last day and note ────────────────────────── */
@@ -1341,7 +1327,7 @@ let editing = null;
 
 /** Open the editor under `row`, or close it when it is open there already. */
 function toggleEditor(row, x) {
-  const key = `${x.host}:${x.port}`;
+  const key = P.keyOf(x);
   const wasHere = editing?.key === key;
   closeEditor();
   if (wasHere) return;
@@ -1375,8 +1361,8 @@ function placeEditor(row, caret) {
     `<p class="msg bad" data-problem hidden></p>` +
     `<div class="editor-actions">` +
     `<button type="button" class="btn btn--primary btn--sm" data-act="save">Save</button>` +
-    `<button type="button" class="link-btn" data-act="cancel">Cancel</button>` +
-    `<button type="button" class="link-btn" data-act="clear" title="It does not expire">No end date</button>` +
+    `<button type="button" class="btn btn--sm" data-act="cancel">Cancel</button>` +
+    `<button type="button" class="btn btn--sm" data-act="clear" title="It does not expire">No end date</button>` +
     `</div>`;
   const field = (name) => box.querySelector(`[data-field="${name}"]`);
   const problem = box.querySelector("[data-problem]");
@@ -1454,197 +1440,234 @@ function placeEditor(row, caret) {
 async function describeSaved(key, { name, expires, note }) {
   const day = String(expires || "").trim();
   if (day && !cleanDate(day)) return "That is not a day between 2000 and 2199.";
-  const list = await store.get("local", "hproxy_byo", []);
-  const at = list.findIndex((x) => `${x.host}:${x.port}` === key);
-  if (at < 0) return "This proxy is no longer in your list.";
   // Counted in characters, as the computer app's library counts them.
   const tidy = (s, most) => Array.from(String(s || "").replace(/\s+/g, " ").trim()).slice(0, most).join("").trim();
-  const next = { ...list[at] };
-  const put = (field, value) => {
-    if (value) next[field] = value;
-    else delete next[field];
-  };
-  put("name", tidy(name, MAX_NAME));
-  put("expires", day);
-  put("note", tidy(note, MAX_NOTE));
-  await store.set("local", "hproxy_byo", list.map((x, i) => (i === at ? next : x)));
-  if (next.expires) countFeature("expiry");
-  if (next.note) countFeature("notes");
+  const fields = { name: tidy(name, MAX_NAME), expires: day, note: tidy(note, MAX_NOTE) };
+  // Written by the worker on the list as it is now (savedChange), never on this popup's copy.
+  const r = await send({ type: "savedEdit", op: "update", changes: { [key]: fields } });
+  if (!r?.ok) return "It could not be kept. Try again.";
+  if (r.missing?.length) return "This proxy is no longer in your list.";
+  if (fields.expires) countFeature("expiry");
+  if (fields.note) countFeature("notes");
   return null;
 }
 
 /* ── Proxies: your HProxy plans ─────────────────────────────────────── */
-/*
-   Sign in with the HProxy account rather than pasting an API key.
+/* ── Your HProxy plans (1.2.0, account.js) ─────────────────────────────
+   Optional: the extension works without an account, and signing in is a choice. Signing in happens on "Your proxies" (proxies.html#account): Chrome's
+   sign-in window needs a page that stays open, and a popup closes the moment that window takes the
+   focus (the popup's own sign-in, dormant until 1.2.0, could never have received its key).
+   Signed in, each plan that makes lines here connects from the card over your proxies: a country,
+   a city where the plan has them, rotating or sticky (account.js choicesOf, from the plan's own
+   `generate`), then Connect. The worker asks the plan for the line (background.js planConnect) and
+   never saves it in the list: New IP and the switch ask the plan for the next one. The calls go
+   from here to hproxy.com with the account's key (account.js), the same as the worker's. */
+const A = globalThis.HPROXY_ACCOUNT;
+/** The person's plans that make lines here: active, with `generate` (account.js plans). */
+let plans = [];
+/** What the card has chosen, kept between openings: { planId, country, city, sticky }. */
+let planChoice = { planId: "", country: "", city: "", sticky: 0 };
+const PLAN_CHOICE_KEY = "hproxy_plan_choice";
+/* The last list of plans and the geo lists, kept for this browser session: the card draws at once
+   on the next opening and asks hproxy.com again behind it. A geo list is asked again after an
+   hour, as the website's generator does (hproxy-website Generator.tsx, ttlMs: HOUR). */
+const PLANS_CACHE_KEY = "hproxy_plans_cache";
+const GEO_CACHE = "hproxy_geo:";
+const GEO_FRESH_MS = 60 * 60 * 1000;
+/** The newest drawing of the country and city lists: an older one that answers late is dropped. */
+let placesDraw = 0;
 
-   Signing in should be all it takes: log in to HProxy, and the plans
-   connect by themselves.
+const planName = (p) => String(p?.label || p?.name || "HProxy plan").trim();
+/** What a plan has left, "12.4 GB left"; nothing when it was never measured. */
+function gbLeft(p) {
+  const n = Number(p?.dataGbRemaining);
+  if (p?.dataGbRemaining == null || !Number.isFinite(n)) return "";
+  return `${(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString("en-US")} GB left`;
+}
+const minutesWords = (m) => (m >= 60 && m % 60 === 0 ? (m === 60 ? "1 hour" : `${m / 60} hours`) : `${m} min`);
+/** A plan target in words: its name and the country asked. */
+const planWords = (t) => [t.name, t.country ? ccName(t.country) : ""].filter(Boolean).join(" · ");
+/** The plan the switch goes back to: the place connected last was a plan, and still signed in. */
+const planTarget = () => (signedIn && lastTarget?.kind === "plan" && lastTarget.plan?.id ? lastTarget.plan : null);
+const currentPlan = () => plans.find((p) => p.id === planChoice.planId) || plans[0] || null;
+/** The card's choice as the target the worker connects (background.js planConnect). */
+function cardTarget() {
+  const p = currentPlan();
+  return p ? { id: p.id, name: planName(p), country: planChoice.country, city: planChoice.city, sticky: planChoice.sticky } : null;
+}
+const keepChoice = () => void store.set("local", PLAN_CHOICE_KEY, planChoice);
 
-   chrome.identity.launchWebAuthFlow opens a real window at
-   /extension/connect, the session cookie rides along because that is a
-   top-level navigation, and the backend 302s back to
-   <our-id>.chromiumapp.org with the key in the URL FRAGMENT.
-
-   🔑 The key is a `proxies`-scoped key, minted by the backend. It can
-   read your plans and generate a line from one, and it CANNOT buy
-   anything. That distinction is enforced server-side in require_v1_any,
-   not here: a client-side promise about authority is worth nothing.
-
-   ⚠️ Two things had to be true on the backend before any of this worked,
-   and both are new today:
-     · /api/v1/* answers CORS preflights. It replied 405 before, so the
-       browser cancelled every keyed request before sending it.
-     · a `proxies` scope exists at all. The only alternative was a `buy`
-       key, and a `buy` key can spend the customer's wallet.
-*/
-
-const API_KEY_STORE = "hproxy_apikey";
-
-async function signIn() {
-  const btn = el("signInBtn");
+/** Signed in or not, and what follows: the top bar's head, the card, the empty list's ways. */
+async function drawAccount() {
+  signedIn = await A.signedIn();
+  const btn = el("accountBtn");
   if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Opening sign in";
+    const words = signedIn ? "Your HProxy account" : "Sign in with HProxy";
+    btn.title = words;
+    btn.setAttribute("aria-label", words);
+    btn.classList.toggle("is-signed", signedIn);
   }
-  try {
-    const redirect = await new Promise((resolve, reject) =>
-      chrome.identity.launchWebAuthFlow(
-        { url: `${API}/extension/connect?ext=${chrome.runtime.id}`, interactive: true },
-        (url) => (chrome.runtime.lastError ? reject(new Error(chrome.runtime.lastError.message)) : resolve(url)),
-      ),
-    );
-    /* The key lives in the fragment specifically so it never reaches a
-       server log or a Referer header. Parse it, never log it. */
-    const key = new URLSearchParams(new URL(redirect).hash.slice(1)).get("key");
-    if (!key) throw new Error("No key came back from HProxy.");
-    await store.set("local", API_KEY_STORE, key);
-    await loadPlans();
-  } catch (e) {
-    renderPlansMessage(`Could not sign in: ${e.message || e}`);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "Sign in with HProxy";
-    }
-  }
+  show("plansBlock", signedIn);
+  if (!savedList.length) drawSaved();
+  paintNext();
+  if (signedIn) await loadPlans();
 }
 
-async function signOut() {
-  await store.set("local", API_KEY_STORE, "");
-  await loadPlans();
+/** The account lives on "Your proxies", in its dialog (proxies.html#account). */
+function openAccount() {
+  void openManager({ hash: "account" });
 }
 
-function renderPlansMessage(message, withSignIn = true) {
-  const list = el("mineList");
-  if (!list) return;
-  list.textContent = "";
-  const note = document.createElement("p");
-  note.className = "hint";
-  note.textContent = message;
-  list.appendChild(note);
-  if (!withSignIn) return;
-  const btn = document.createElement("button");
-  btn.id = "signInBtn";
-  btn.className = "btn btn--primary btn--sm";
-  btn.textContent = "Sign in with HProxy";
-  btn.addEventListener("click", signIn);
-  list.appendChild(btn);
-  cache.delete("signInBtn");
+function planNone(words, buy = false) {
+  text("planNone", words);
+  show("planNone", !!words);
+  show("planBuy", buy);
 }
 
 async function loadPlans() {
-  const list = el("mineList");
-  if (!list) return;
-  const key = await store.get("local", API_KEY_STORE, "");
-  if (!key) {
-    renderPlansMessage("Sign in once and your plans appear here. No key to copy, nothing to paste.");
+  const cached = await store.get("session", PLANS_CACHE_KEY, null);
+  if (Array.isArray(cached?.plans)) {
+    plans = cached.plans;
+    drawPlans();
+  } else {
+    show("planControls", false);
+    planNone("Loading your plans");
+  }
+  try {
+    plans = (await A.plans()).filter((p) => !p.status || p.status === "active");
+    await store.set("session", PLANS_CACHE_KEY, { at: Date.now(), plans });
+    drawPlans();
+  } catch (e) {
+    if (e.code === "signed_out") return drawAccount();
+    if (!Array.isArray(cached?.plans)) planNone(e.message || "Your plans could not be loaded.");
+  }
+}
+
+function drawPlans() {
+  const plan = currentPlan();
+  show("planControls", !!plan);
+  text("planLeft", plan ? gbLeft(plan) : "");
+  if (!plan) {
+    text("planTitle", "Your HProxy plans");
+    planNone("No plan of yours connects here yet. A residential plan connects right from here.", true);
+    paintNext();
     return;
   }
-  list.textContent = "";
-  list.innerHTML = `<p class="hint">Loading your plans</p>`;
+  planNone("");
+  planChoice.planId = plan.id;
+  const pick = el("planPick");
+  if (pick) {
+    pick.innerHTML = plans.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(planName(p))}</option>`).join("");
+    pick.value = plan.id;
+  }
+  show("planPick", plans.length > 1);
+  text("planTitle", plans.length > 1 ? "Your HProxy plans" : planName(plan));
+  // Rotating, and the sticky lengths the plan takes (account.js choicesOf).
+  const c = A.choicesOf(plan);
+  const sessions = [[0, "Rotating IP"]];
+  if (c.sticky) {
+    if (c.lengths.length) for (const m of c.lengths) sessions.push([m, `Sticky · ${minutesWords(m)}`]);
+    else sessions.push([c.longest, "Sticky IP"]);
+  }
+  if (!sessions.some(([m]) => m === planChoice.sticky)) planChoice.sticky = 0;
+  const sess = el("planSession");
+  if (sess) {
+    sess.innerHTML = sessions.map(([m, w]) => `<option value="${m}">${escapeHtml(w)}</option>`).join("");
+    sess.value = String(planChoice.sticky);
+    sess.disabled = sessions.length < 2;
+  }
+  paintPlanGo();
+  paintNext();
+  void drawPlaces(plan, c);
+}
+
+/** The plan's countries, and its cities once a country is chosen (account.js geo, kept an hour). */
+async function drawPlaces(plan, c = A.choicesOf(plan)) {
+  const draw = ++placesDraw;
+  const country = el("planCountry");
+  const city = el("planCity");
+  if (!country || !city) return;
+  country.hidden = !c.country;
+  city.hidden = !c.city;
+  country.classList.toggle("wide", !c.city);
+  city.disabled = !planChoice.country;
+  if (c.country) {
+    const list = await geoOf(plan.id, "countries");
+    if (draw !== placesDraw) return;
+    country.innerHTML = `<option value="">Any country</option>` + list.map((x) => `<option value="${escapeHtml(x.value)}">${escapeHtml(x.name)}</option>`).join("");
+    if (!list.some((x) => x.value === planChoice.country)) planChoice.country = "";
+    country.value = planChoice.country;
+  } else planChoice.country = "";
+  if (c.city) {
+    const cities = planChoice.country ? await geoOf(plan.id, "cities", planChoice.country) : [];
+    if (draw !== placesDraw) return;
+    city.innerHTML = `<option value="">Any city</option>` + cities.map((x) => `<option value="${escapeHtml(x.value)}">${escapeHtml(x.name)}</option>`).join("");
+    if (!cities.some((x) => x.value === planChoice.city)) planChoice.city = "";
+    city.value = planChoice.city;
+    city.disabled = !planChoice.country;
+  } else planChoice.city = "";
+  paintPlanGo();
+  paintNext();
+}
+
+async function geoOf(planId, kind, country = "") {
+  const key = `${GEO_CACHE}${planId}:${kind}:${country}`;
+  const hit = await store.get("session", key, null);
+  if (hit && Date.now() - hit.at < GEO_FRESH_MS) return hit.items;
   try {
-    const res = await fetch(`${API}/api/v1/plans`, { headers: { "X-API-Key": key } });
-    if (res.status === 401) {
-      await store.set("local", API_KEY_STORE, "");
-      throw new Error("that sign in expired");
+    const items = await A.geo(planId, kind, { country });
+    await store.set("session", key, { at: Date.now(), items });
+    return items;
+  } catch (e) {
+    if (e.code === "signed_out") void drawAccount();
+    return hit?.items || [];
+  }
+}
+
+/** The card's button: "Connected" while the line in use came from this very choice. */
+function paintPlanGo() {
+  const go = el("planGo");
+  if (!go || go.dataset.busy) return;
+  const t = active?.plan;
+  const same = !!t && t.id === planChoice.planId && (t.country || "") === planChoice.country && (t.city || "") === planChoice.city && Number(t.sticky || 0) === planChoice.sticky;
+  go.disabled = same;
+  text("planGoWords", same ? "Connected" : "Connect");
+}
+
+/** Connect a plan: the card's choice, or the plan the switch goes back to. */
+async function connectPlan(target = cardTarget()) {
+  if (!target) return;
+  openWhere(false);
+  const go = el("planGo");
+  if (go) {
+    go.dataset.busy = "1";
+    go.disabled = true;
+  }
+  text("planGoWords", "Connecting");
+  show("planMsg", false);
+  /* Said at once: the plan makes the line first (a second or so), then it is tested as a proxy of
+     your own is (the worker's "testing"). */
+  if (!active) {
+    const conn = el("conn");
+    if (conn) conn.dataset.phase = "connecting";
+    el("connSwitch")?.setAttribute("aria-checked", "true");
+    show("heroHint", false);
+    show("now", true);
+  }
+  textRise("statusTitle", "Connecting");
+  setSub(`Getting a line from ${target.name}`);
+  const r = await send({ type: "planConnect", plan: { id: target.id, name: target.name }, choice: target });
+  if (go) delete go.dataset.busy;
+  if (r?.ok) lastTarget = { kind: "plan", plan: target };
+  await refreshStatus({ rerunAnalysis: true });
+  if (r && r.ok === false) {
+    if (!(await A.signedIn())) {
+      await drawAccount();
+      byoMsg(r.error || "Your sign-in ended. Sign in again.", "warn");
+    } else {
+      text("planMsg", r.error || "Could not connect.");
+      show("planMsg", true);
     }
-    if (!res.ok) throw new Error(`HProxy returned ${res.status}`);
-    const data = await res.json();
-    renderPlans((data && data.plans) || []);
-  } catch (e) {
-    renderPlansMessage(`Could not load your plans: ${e.message || e}`);
-  }
-}
-
-function prettyProduct(p) {
-  return String(p || "")
-    .toLowerCase()
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function renderPlans(plans) {
-  const list = el("mineList");
-  if (!list) return;
-  list.textContent = "";
-  if (!plans.length) {
-    renderPlansMessage("No active plans on this account.", false);
-    return;
-  }
-  /* A plan is a row like a saved proxy: the H, the product, what is left. */
-  for (const plan of plans) {
-    const row = document.createElement("div");
-    row.className = "row";
-    const left = plan.dataGbRemaining != null ? `${Math.round(Number(plan.dataGbRemaining) * 100) / 100} GB left` : "";
-    row.innerHTML =
-      `<span class="row-lead">${H_SVG}</span>` +
-      `<span class="row-main">` +
-      `<span class="row-name">${escapeHtml(prettyProduct(plan.product))}</span>` +
-      `<span class="row-meta">${escapeHtml(left)}</span>` +
-      `</span>` +
-      `<span class="row-go">Connect</span>`;
-    pressable(row, () => connectPlan(plan, row));
-    list.appendChild(row);
-  }
-  const out = document.createElement("button");
-  out.className = "link-btn";
-  out.textContent = "Sign out";
-  out.addEventListener("click", signOut);
-  list.appendChild(out);
-}
-
-async function connectPlan(plan, row) {
-  if (row.classList.contains("is-connecting")) return;
-  const out = row.querySelector(".row-meta");
-  const go = row.querySelector(".row-go");
-  row.classList.remove("is-failed");
-  row.classList.add("is-connecting");
-  go.innerHTML = SPIN;
-  out.textContent = "Making a proxy line";
-  try {
-    const key = await store.get("local", API_KEY_STORE, "");
-    const res = await fetch(`${API}/api/v1/plans/${encodeURIComponent(plan.id)}/generate`, {
-      method: "POST",
-      headers: { "X-API-Key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ protocol: "http", count: 1 }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `generate ${res.status}`);
-    const line = (data.lines || [])[0];
-    if (!line) throw new Error("no proxy line returned");
-    const p = parseLine(line);
-    if (p.error || !p.username) throw new Error("unexpected proxy format");
-    const proxy = { scheme: "http", host: p.host, port: p.port, username: p.username, password: p.password };
-    const r = await send({ type: "pinConnect", proxy, label: prettyProduct(plan.product), exitIp: proxy.host });
-    if (!r?.ok) throw new Error(r?.error || "connect failed");
-    out.textContent = `${proxy.host}:${proxy.port}`;
-    await refreshStatus({ rerunAnalysis: true });
-  } catch (e) {
-    row.classList.add("is-failed");
-    out.textContent = `Could not connect: ${e.message || e}`;
-  } finally {
-    row.classList.remove("is-connecting");
-    go.textContent = "Connect";
   }
 }
 
@@ -1670,32 +1693,113 @@ async function drawKillSwitch() {
   if (box) box.checked = r.on;
 }
 
-/* Settings: which sites use the proxy, and moving to the next proxy by itself. */
+/* Settings: the rules, and moving to the next proxy by itself. */
 async function drawAdvanced() {
-  const sites = await send({ type: "sitesGet" });
-  if (sites?.ok) {
-    const mode = el("sitesMode");
-    if (mode) mode.value = sites.mode;
-    const list = el("sitesList");
-    if (list) list.value = sites.text;
-    show("sitesList", sites.mode !== "all");
-  }
+  void drawRoutes();
   const move = await send({ type: "moveOnGet" });
   const box = el("moveOn");
   if (move?.ok && box) box.checked = move.on;
 }
 
-let sitesWait = null;
-function saveSites() {
-  clearTimeout(sitesWait);
-  const mode = el("sitesMode")?.value || "all";
-  show("sitesList", mode !== "all");
-  // Once the typing rests: every change rewrites Chrome's proxy setting.
-  sitesWait = setTimeout(async () => {
-    const r = await send({ type: "sitesSet", mode, text: el("sitesList")?.value || "" });
-    text("sitesProblem", r?.ok ? "" : r?.error || "");
-    show("sitesProblem", !r?.ok);
-  }, 400);
+/* ── Rules: the way each site goes (routes.js, 1.2.0) ───────────────────
+   A rule sends one site its own way: through
+   the proxy you are connected to, through no proxy, or always through one of your saved proxies; the
+   most exact site wins. The worker keeps them (routesGet / routesSet) and writes Chrome's setting;
+   here they are shown and chosen: in Settings, and for the site of the tab in front ("This site"). */
+const ROUTES = globalThis.HPROXY_ROUTES;
+let routesNow = { rest: "proxy", rules: [], missing: [], clashes: [], refused: [] };
+
+async function loadRoutes() {
+  const r = await send({ type: "routesGet" });
+  if (r?.ok) routesNow = { rest: r.rest, rules: r.rules || [], missing: r.missing || [], clashes: r.clashes || [], refused: r.refused || [] };
+  return routesNow;
+}
+
+/** The ways a site can go, as a select's options: your proxy, no proxy, then always through each
+    saved proxy (a hundred at most, as the list draws). A rule naming a proxy no longer saved keeps
+    its option, said as gone, so the choice stays in sight. */
+function viaOptions(selected) {
+  const own = [
+    [ROUTES.VIA_PROXY, "Your proxy"],
+    [ROUTES.VIA_DIRECT, "No proxy"],
+  ];
+  const saved = savedList.slice(0, POPUP_ROWS).map((x) => [P.keyOf(x), P.titleOf(x)]);
+  if (selected && ![...own, ...saved].some(([v]) => v === selected)) saved.unshift([selected, `${P.addressOfKey(selected)} (gone)`]);
+  const opt = ([v, words]) => `<option value="${escapeHtml(v)}"${v === selected ? " selected" : ""}>${escapeHtml(words)}</option>`;
+  return own.map(opt).join("") + (saved.length ? `<optgroup label="Always through">${saved.map(opt).join("")}</optgroup>` : "");
+}
+
+/** Keep the rules; what refused them is said where `said` is. */
+async function saveRoutes(next, said) {
+  const r = await send({ type: "routesSet", rest: next.rest, rules: next.rules });
+  if (!r?.ok) {
+    text(said, r?.error || "The rules were not kept. Try again.");
+    show(said, true);
+    return false;
+  }
+  show(said, false);
+  await loadRoutes();
+  return true;
+}
+
+/* Settings: every other site, then one row per rule (its site, its way, ×), then the line that adds one. */
+async function drawRoutes() {
+  const r = await loadRoutes();
+  const rest = el("routesRest");
+  if (rest) rest.value = r.rest;
+  const list = el("rulesList");
+  if (list) {
+    list.textContent = "";
+    for (const rule of r.rules) list.appendChild(ruleRow(rule, r));
+  }
+  // A new rule starts as the opposite of every other site, the reason to write one.
+  const via = el("ruleVia");
+  if (via && document.activeElement !== via) via.innerHTML = viaOptions(r.rest === ROUTES.VIA_DIRECT ? ROUTES.VIA_PROXY : ROUTES.VIA_DIRECT);
+}
+
+function ruleRow(rule, r) {
+  const row = document.createElement("div");
+  row.className = "rule";
+  row.dataset.site = rule.site;
+  row.innerHTML =
+    `<span class="rule-site" title="${escapeHtml(rule.site)}">${escapeHtml(rule.site)}</span>` +
+    `<select class="select select--sm" aria-label="The way ${escapeHtml(rule.site)} goes">${viaOptions(rule.via)}</select>` +
+    `<button type="button" class="rule-del" title="Remove this rule" aria-label="Remove the rule for ${escapeHtml(rule.site)}">${CROSS_SVG}</button>`;
+  const clash = r.clashes.find((c) => c.site === rule.site);
+  const note = r.missing.includes(rule.site)
+    ? "Its proxy is no longer saved: it goes through your proxy."
+    : clash
+      ? `Goes through your proxy for now: ${clash.why}.`
+      : "";
+  if (note) row.insertAdjacentHTML("beforeend", `<p class="rule-note">${escapeHtml(note)}</p>`);
+  row.querySelector("select").addEventListener("change", (e) => void changeRule(rule.site, e.target.value));
+  row.querySelector(".rule-del").addEventListener("click", () => void removeRule(rule.site));
+  return row;
+}
+
+async function rulesChanged(next) {
+  const ok = await saveRoutes(next, "rulesProblem");
+  await drawRoutes();
+  void drawSiteNow();
+  return ok;
+}
+const changeRule = (site, via) => rulesChanged({ rest: routesNow.rest, rules: routesNow.rules.map((x) => (x.site === site ? { site, via } : x)) });
+const removeRule = (site) => rulesChanged({ rest: routesNow.rest, rules: routesNow.rules.filter((x) => x.site !== site) });
+const setRest = (rest) => rulesChanged({ rest, rules: routesNow.rules });
+
+async function addRule() {
+  const { sites, wrong } = HPROXY_SITES.read(el("ruleSite")?.value || "");
+  if (wrong.length || sites.length !== 1) {
+    text("rulesProblem", wrong.length ? `Not a site: ${wrong.join(", ")}` : "Write one site, like example.com.");
+    show("rulesProblem", true);
+    return;
+  }
+  const via = el("ruleVia")?.value || ROUTES.VIA_DIRECT;
+  const rules = [...routesNow.rules.filter((x) => x.site !== sites[0]), { site: sites[0], via }];
+  if (await rulesChanged({ rest: routesNow.rest, rules })) {
+    const field = el("ruleSite");
+    if (field) field.value = "";
+  }
 }
 
 /* The look: dark as the computer app, or white. theme.js puts it on before
@@ -1722,15 +1826,29 @@ function openSheet(open) {
   const sheet = el("sheet");
   if (!main || !sheet) return;
   if (open) sheet.style.minHeight = `${main.offsetHeight}px`;
+  // The rules name saved proxies, which may have changed since the popup opened.
+  if (open) void drawRoutes();
   main.hidden = open;
   sheet.hidden = !open;
   slideIn(open ? sheet : main, open ? "right" : "left");
-  if (!open) placeBar(false);
 }
 
 async function answerUsage(yes) {
   await send({ type: "usageAnswer", yes });
   await drawUsage();
+}
+
+/* "Send crash reports" in Settings: on unless switched off. crash.js reads the
+   same key before every report, in the worker and in each page. */
+const CRASH_OFF_KEY = "hproxy_crash_off";
+async function drawCrash() {
+  const box = el("crashOn");
+  if (!box) return;
+  const o = await chrome.storage.local.get(CRASH_OFF_KEY);
+  box.checked = o?.[CRASH_OFF_KEY] !== true;
+}
+function setCrash(on) {
+  return on ? chrome.storage.local.remove(CRASH_OFF_KEY) : chrome.storage.local.set({ [CRASH_OFF_KEY]: true });
 }
 
 /* What only the popup sees, once per opening: a feature used. */
@@ -1741,28 +1859,162 @@ function countFeature(name) {
   void send({ type: "usageCount", event: { kind: "feature", name } });
 }
 
-/* ── settings ───────────────────────────────────────────────────────── */
+/* ── Round 5 (1.0.7): the options, "This site", the rating ask ───────── */
 
-/* Which tab opens first, as an earlier version let people set it (kept in
-   sync storage): My proxies unless they chose otherwise. */
-async function loadSettings() {
-  settings = {
-    firstSurface: await store.get("sync", "hproxy_first_surface", "proxies"),
-    pinSurface: await store.get("sync", "hproxy_pin_surface", false),
-  };
+/* Settings the worker keeps (background.js, OPTIONS): the timed change of IP, reconnecting when
+   Chrome starts, Save data. */
+async function drawOptions() {
+  const r = await send({ type: "optionsGet" });
+  if (!r?.ok) return;
+  const every = el("rotateEvery");
+  if (every) every.value = String(r.rotateMin);
+  const again = el("reconnectOn");
+  if (again) again.checked = !!r.reconnect;
+  const save = el("saveDataOn");
+  if (save) save.checked = !!r.saveData;
+}
+async function setOption(name, value) {
+  const r = await send({ type: "optionSet", name, value });
+  if (!r?.ok) await drawOptions();
+  else if (name === "rotateMin" && value) countFeature("rotation");
+}
+
+/* The keyboard shortcuts as Chrome has them (manifest "commands"); a person changes them on
+   Chrome's own page, which "Change them" opens. One Chrome gave to another extension shows unset. */
+const KEY_WORDS = [
+  ["toggle-proxy", "Connect or disconnect"],
+  ["new-ip", "New IP"],
+  ["_execute_action", "Open HProxy"],
+];
+async function drawKeys() {
+  const list = el("keysList");
+  if (!list || !chrome.commands?.getAll) return;
+  const all = await chrome.commands.getAll().catch(() => []);
+  list.innerHTML = KEY_WORDS.map(([name, words]) => {
+    const key = all.find((c) => c.name === name)?.shortcut;
+    return `<li><span>${words}</span>${key ? `<kbd>${escapeHtml(key)}</kbd>` : `<span class="keys-none">Not set</span>`}</li>`;
+  }).join("");
+}
+
+/* "This site": while connected, the site of the tab in front and the way it goes, chosen in one
+   select: your proxy, no proxy, or always through one of your saved proxies (routes.js choose: a
+   choice the site already gets without a rule of its own drops its rule). hproxy.com and this
+   computer always go direct (routes.js ALWAYS_DIRECT), so they get no line. The page itself loads
+   the new way once reloaded, which the line offers. */
+let siteTab = null;
+async function drawSiteNow() {
+  let host = "";
+  let tab = null;
+  if (active && !active.policy && !active.hijacked) {
+    try {
+      [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const url = new URL(tab?.url || "");
+      if (url.protocol === "http:" || url.protocol === "https:") host = url.hostname.toLowerCase();
+    } catch {
+      host = "";
+    }
+  }
+  if (!host || ROUTES.ALWAYS_DIRECT.includes(host)) {
+    siteTab = null;
+    show("siteNow", false);
+    show("siteSaid", false);
+    return;
+  }
+  const r = await loadRoutes();
+  const via = ROUTES.viaFor(r, host);
+  if (siteTab?.host !== host) {
+    show("siteReload", false);
+    show("siteSaid", false);
+  }
+  siteTab = { id: tab.id, host };
+  text("siteHost", host.replace(/^www\./, ""));
+  const select = el("siteVia");
+  if (select && document.activeElement !== select) {
+    select.innerHTML = viaOptions(via);
+    select.value = via;
+  }
+  show("siteNow", true);
+}
+async function chooseForSite(via) {
+  if (!siteTab) return;
+  const next = ROUTES.choose(ROUTES.normalize(routesNow), ROUTES.siteOfHost(siteTab.host), via);
+  if (!(await saveRoutes(next, "siteSaid"))) {
+    el("siteSaid")?.classList.add("bad");
+    const select = el("siteVia");
+    if (select) select.blur();
+    await drawSiteNow();
+    return;
+  }
+  show("siteReload", true);
+  const select = el("siteVia");
+  if (select) select.blur();
+  await drawSiteNow();
+  // Settings' rules follow.
+  void drawRoutes();
+}
+
+/* The quiet rating ask: a week after the install (or the update that brought it) and three days on
+   which a connection worked (background.js, noteGoodDay). Shown on one day per ask; a day it was
+   shown and left alone counts as "Not now". Twice at most, never again once rated, never anything
+   in return. */
+const RATE_KEY = "hproxy_rate";
+const DAY_MS = 86_400_000;
+function rateDue(r, now = Date.now()) {
+  return !!r && !r.done && (r.asked || 0) < 2 && now - (r.since || now) >= 7 * DAY_MS && (r.good || 0) >= 3 && (!r.until || now >= r.until);
+}
+async function drawRate() {
+  let r = await store.get("local", RATE_KEY, null);
+  const today = todayHere();
+  if (r?.shownOn && r.shownOn !== today && !r.done) {
+    r = { ...r, shownOn: null, asked: (r.asked || 0) + 1, until: Date.now() + 30 * DAY_MS };
+    await store.set("local", RATE_KEY, r);
+  }
+  const due = rateDue(r);
+  if (due && r.shownOn !== today) await store.set("local", RATE_KEY, { ...r, shownOn: today });
+  show("rateAsk", due);
+}
+async function rateAnswer(go) {
+  const r = (await store.get("local", RATE_KEY, null)) || {};
+  show("rateAsk", false);
+  if (go) {
+    await store.set("local", RATE_KEY, { ...r, done: true, shownOn: null });
+    // The Store's own listing, whatever this copy's ID (a hand-loaded one has another; popup.html, handLoaded).
+    await chrome.tabs.create({ url: "https://chromewebstore.google.com/detail/mnbaebpfkhopgljijkaoogbadedkffjo/reviews" });
+  } else {
+    await store.set("local", RATE_KEY, { ...r, shownOn: null, asked: (r.asked || 0) + 1, until: Date.now() + 30 * DAY_MS });
+  }
 }
 
 /* ── wiring ─────────────────────────────────────────────────────────── */
 
-document.querySelectorAll("#surfaces > [data-surface]").forEach((btn) =>
-  btn.addEventListener("click", () => setSurface(btn.dataset.surface)),
-);
-
 on("connSwitch", "click", toggleConnection);
 on("newIpBtn", "click", newIp);
-const quickRow = el("quickBtn");
-if (quickRow) pressable(quickRow, quickConnect);
-on("reloadCountries", "click", loadCountries);
+// The HProxy account and its plans (1.2.0).
+on("accountBtn", "click", openAccount);
+on("planPick", "change", () => {
+  planChoice = { planId: el("planPick").value, country: "", city: "", sticky: 0 };
+  keepChoice();
+  drawPlans();
+});
+on("planCountry", "change", () => {
+  planChoice.country = el("planCountry").value;
+  planChoice.city = "";
+  keepChoice();
+  const plan = currentPlan();
+  if (plan) void drawPlaces(plan);
+  paintPlanGo();
+});
+on("planCity", "change", () => {
+  planChoice.city = el("planCity").value;
+  keepChoice();
+  paintPlanGo();
+});
+on("planSession", "change", () => {
+  planChoice.sticky = Number(el("planSession").value) || 0;
+  keepChoice();
+  paintPlanGo();
+});
+on("planGo", "click", () => void connectPlan());
 on("checksToggle", "click", () => {
   const open = el("checksToggle").getAttribute("aria-expanded") !== "true";
   if (open) countFeature("leak_checks");
@@ -1772,23 +2024,44 @@ on("reanalyze", "click", () => {
   countFeature("leak_checks");
   runAnalysis();
 });
-on("countrySearch", "input", () => {
-  countryFilter = el("countrySearch").value;
-  renderCountries();
-});
 on("savedSearch", "input", () => {
   savedFilter = el("savedSearch").value;
   if (savedFilter.trim()) countFeature("search");
   drawSaved();
 });
 on("usageOn", "change", () => answerUsage(!!el("usageOn")?.checked));
+on("crashOn", "change", () => void setCrash(!!el("crashOn")?.checked));
 on("settingsBtn", "click", () => openSheet(true));
-on("sitesMode", "change", saveSites);
-on("sitesList", "input", saveSites);
+on("routesRest", "change", () => void setRest(el("routesRest")?.value === "direct" ? "direct" : "proxy"));
+on("ruleAdd", "click", () => void addRule());
+on("ruleSite", "keydown", (e) => {
+  if (e.key === "Enter") void addRule();
+});
 on("moveOn", "change", () => void send({ type: "moveOnSet", on: !!el("moveOn")?.checked }));
+on("rotateEvery", "change", () => void setOption("rotateMin", Number(el("rotateEvery")?.value) || 0));
+on("reconnectOn", "change", () => void setOption("reconnect", !!el("reconnectOn")?.checked));
+on("saveDataOn", "change", () => void setOption("saveData", !!el("saveDataOn")?.checked));
+on("keysChange", "click", () => void chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
+on("siteVia", "change", (e) => void chooseForSite(e.target.value));
+on("siteReload", "click", () => {
+  if (siteTab) void chrome.tabs.reload(siteTab.id).catch(() => {});
+  show("siteReload", false);
+});
+on("rateGo", "click", () => void rateAnswer(true));
+on("rateLater", "click", () => void rateAnswer(false));
 on("sheetBack", "click", () => openSheet(false));
+// "Where to" (1.2.1): behind Change; Add proxies and the sign-in when there is nothing to connect.
+on("throughRow", "click", () => openWhere(true));
+on("whereBack", "click", () => openWhere(false));
+on("addFirst", "click", () => void openManager({ adding: true }));
+on("startSignIn", "click", openAccount);
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || el("sheet")?.hidden) return;
+  if (e.key !== "Escape") return;
+  if (!el("where")?.hidden) {
+    e.preventDefault();
+    return openWhere(false);
+  }
+  if (el("sheet")?.hidden) return;
   e.preventDefault();
   openSheet(false);
 });
@@ -1800,13 +2073,22 @@ on("killOn", "change", async () => {
 });
 // A crash of the popup counts (after a yes), never what it said.
 window.addEventListener("error", () => void send({ type: "usageCount", event: { kind: "crash", part: "window" } }));
-on("expirySort", "click", () => {
-  savedSort = savedSort === "expiring" ? "recent" : "expiring";
+on("savedOrder", "change", () => {
+  savedSort = P.isSavedSort(el("savedOrder")?.value) ? el("savedOrder").value : "recent";
   void store.set("local", SORT_KEY, savedSort);
-  drawExpiryNote();
   drawSaved();
 });
 on("byoConnect", "click", byoConnectNow);
+// A whole list pasted into the field stays in the popup (1.1.0; until 1.0.9 it opened a new tab).
+on("byoInput", "paste", (e) => {
+  const text = e.clipboardData?.getData("text") || "";
+  if (P.listLines(text).length < 2) return;
+  e.preventDefault();
+  void pasteList(text);
+});
+on("byoRemoveDead", "click", () => void removeDeadOfList());
+on("addList", "click", () => void openManager({ adding: true }));
+on("openManager", "click", () => void openManager());
 on("byoInput", "keydown", (e) => {
   if (e.key === "Enter") byoConnectNow();
 });
@@ -1830,39 +2112,43 @@ async function init() {
   drawLand();
   drawLook();
   text("footNote", `Version ${chrome.runtime.getManifest().version}`);
-  await loadSettings();
-  favCountries = await store.get("sync", "hproxy_fav_countries", []);
   lastTarget = await store.get("local", LAST_KEY, null);
   lastOwn = await store.get("local", LAST_OWN_KEY, null);
 
-  const last = await store.get("local", "hproxy_last_surface", null);
-  // Where the popup opens is not a move: the page and the crossbar are just there.
-  setSurface(settings.pinSurface || !last ? settings.firstSurface : last, true);
-  // Inter arriving changes the tabs' widths: the crossbar follows, without a slide.
-  document.fonts?.ready.then(() => placeBar(false)).catch(() => {});
-
-  renderFavs();
-  savedSort = (await store.get("local", SORT_KEY, "recent")) === "expiring" ? "expiring" : "recent";
+  const order = el("savedOrder");
+  if (order && !order.options.length) order.innerHTML = P.SAVED_SORTS.map(([s, name]) => `<option value="${s}">${escapeHtml(name)}</option>`).join("");
+  const keptSort = await store.get("local", SORT_KEY, "recent");
+  savedSort = P.isSavedSort(keptSort) ? keptSort : "recent";
+  if (order) order.value = savedSort;
   renderByoList();
-  if (PLANS_LIVE) {
-    show("plansBlock", true);
-    loadPlans();
-  }
-  // In parallel with the connection checks, not after them.
-  loadCountries();
+  // A copy that was on a free proxy when it updated hears why it is on its own address now.
+  void drawFreeGone();
+  // The HProxy account (1.2.0): the top bar's head, and the plans card while signed in.
+  planChoice = { ...planChoice, ...(await store.get("local", PLAN_CHOICE_KEY, {})) };
+  void drawAccount();
   await refreshStatus({ rerunAnalysis: true });
   // Opened on a proxy that has not answered yet: the worker asks it now (background.js, recheckOnLook).
   void send({ type: "look" });
   // The usage counts' question, or the footer's switch once it is answered.
   void drawUsage();
+  void drawCrash();
   void drawKillSwitch();
   void drawAdvanced();
+  void drawOptions();
+  void drawKeys();
+  void drawRate();
 
   /* Refreshed when something changes, never on a timer. The worker says when
      a session starts, ends, fails over or has its login refused; Chrome says
      when another extension takes the proxy setting. */
+  // Signed in or out on "Your proxies", or a key hproxy.com refused: the popup follows.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[A.KEY]) void drawAccount();
+  });
   chrome.runtime?.onMessage?.addListener((msg) => {
     if (msg?.type === "statusChanged") refreshStatus();
+    // A list pasted here, tested by the worker (pasteList).
+    if (msg?.type === "listTest" || msg?.type === "listTestDone") onListTest(msg);
   });
   chrome.proxy?.settings?.onChange?.addListener(() => refreshStatus());
   // The worker saves a proxy that answered late (background.js, keepSaved): the list follows.

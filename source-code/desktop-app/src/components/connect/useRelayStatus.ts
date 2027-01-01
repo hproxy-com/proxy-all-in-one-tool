@@ -3,6 +3,7 @@ import { connectStatus, onRelayChanged, zoneStatus, type ConnectStatus, type Zon
 import { rateBetween, type ByteReading } from "../../lib/connect";
 import { readLive, setLive } from "../../lib/liveRelay";
 import { placesStore } from "../../lib/placesStore";
+import { knownPlace } from "../../lib/places";
 
 /* The relay as the window sees it: its status read at start, once a second
    while connected (cheap, the status is in memory on the Rust side), and
@@ -92,7 +93,8 @@ export function useRelayStatus() {
     setStatus,
     running,
     /** What the relay goes through now, whoever started it (this window or the tray). */
-    connected: running ? (status?.place ?? null) : null,
+    // A place this version does not know (a free proxy from before 2026-11-30) reads as none.
+    connected: running ? knownPlace(status?.place) : null,
     zone,
     setZone,
     /** The window's clock, once a minute; the Connect page reads the second-by-second one from

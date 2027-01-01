@@ -27,7 +27,7 @@ export function PageHead({ title, sub, info, aside }: PageHeadProps) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="flex items-center gap-2 text-[24px] font-extrabold tracking-[-0.02em] text-ink">
+        <h1 className="ux-pagetitle flex items-center gap-2 text-[24px] font-extrabold tracking-[-0.02em] text-ink">
           {title}
           {info && <InfoTip label={title}>{info}</InfoTip>}
         </h1>

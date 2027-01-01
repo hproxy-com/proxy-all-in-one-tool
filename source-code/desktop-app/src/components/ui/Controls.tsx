@@ -176,6 +176,8 @@ export type CheckProps = {
   on: boolean;
   onChange: (on: boolean) => void;
   label: string;
+  /** A small picture before the label: a site's own icon (Settings, Fraud score), plain, never in a tile. */
+  icon?: ReactNode;
   /** A count after the label, muted. */
   count?: ReactNode;
   disabled?: boolean;
@@ -183,7 +185,7 @@ export type CheckProps = {
   title?: string;
 };
 
-export function Check({ on, onChange, label, count, disabled = false, title }: CheckProps) {
+export function Check({ on, onChange, label, icon, count, disabled = false, title }: CheckProps) {
   return (
     // Disabled reads as solid grey (globals.css .ux-check.is-disabled), never a faded blue.
     <label className={cx("ux-check", disabled && "is-disabled")} title={title}>
@@ -193,6 +195,7 @@ export function Check({ on, onChange, label, count, disabled = false, title }: C
           <path d="M5.5 12.5 10 17 18.5 8" />
         </svg>
       </span>
+      {icon}
       <span className="text">{label}</span>
       {count != null && <span className="count num">{count}</span>}
     </label>

@@ -3,8 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- First, so a crash in any script after it is caught (crash.js). -->
+    <script src="crash.js"></script>
     <script src="theme.js"></script>
     <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="controls.css" />
     <link rel="stylesheet" href="popup.css" />
     <title>HProxy</title>
   </head>
@@ -12,8 +15,9 @@
     The popup, the computer app's Connect page made small (1.0.6): the dot map
     with the H switch on it, the state in words over the switch and where you
     appear under it. It stays on top while the list under it scrolls: the
-    checks of a connection in one line that opens, then your own proxies first,
-    the free ones second. Settings is a page of its own, behind the gear.
+    checks of a connection in one line that opens, then your proxies (free
+    public ones had a tab of their own until 1.0.9). Settings is a page of its
+    own, behind the gear, with the way to the chat on hproxy.com.
 
     popup.js reads and commands; the connection itself lives in background.js.
     The ids are the ones popup.js drives: anything it looks up and does not
@@ -51,17 +55,32 @@
         <i class="map-pin" aria-hidden="true"></i>
 
         <header class="top">
-          <span class="brand" aria-label="HProxy">
-            <svg viewBox="0 0 22 26" aria-hidden="true">
-              <path d="M0 0V0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0V0Z" />
-              <rect x="14.2188" width="7.21633" height="26" />
-              <path d="M7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349V26Z" />
+          <span class="brand" role="img" aria-label="HProxy">
+            <!-- the logo: written by a script, never by hand -->
+            <svg class="logo" viewBox="0 0 3477.48 730" aria-hidden="true">
+              <defs>
+                <linearGradient id="logo-h" x1="0" y1="0" x2="22" y2="26" gradientUnits="userSpaceOnUse">
+                  <stop class="logo-1" offset="0" />
+                  <stop class="logo-2" offset="0.5" />
+                  <stop class="logo-3" offset="1" />
+                </linearGradient>
+              </defs>
+              <path class="logo-mark" transform="scale(28.0769)" d="M0 0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0ZM14.2188 0H21.4351V26H14.2188ZM7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349Z" />
+              <path class="logo-word" d="M778.88 730V30H1042.28Q1126.88 30 1182.38 58.5Q1237.98 87.1 1265.18 135.9Q1292.38 184.8 1292.38 246.9Q1292.38 304.5 1266.18 353.4Q1240.08 402.3 1184.58 432.5Q1129.08 462.6 1042.28 462.6H913.88V730ZM913.88 353.5H1033.78Q1098.08 353.5 1126.48 324.6Q1154.78 295.6 1154.78 246.8Q1154.78 196.4 1126.48 168.1Q1098.08 139.9 1033.78 139.9H913.88ZM1362.78 730V234H1482.78L1495.58 327.1Q1513.98 294.8 1540.28 271.4Q1566.58 248 1601.08 235Q1635.58 222 1676.88 222V364.5H1639.88Q1608.58 364.5 1582.28 371.5Q1556.08 378.6 1537.08 394.7Q1518.08 410.7 1507.88 438.4Q1497.78 466.2 1497.78 507.6V730ZM1969.28 742Q1897.88 742 1840.18 708.8Q1782.38 675.7 1748.68 616.9Q1715.08 558.2 1715.08 482.4Q1715.08 405.3 1748.98 346.6Q1782.78 287.8 1840.68 254.9Q1898.58 222 1969.98 222Q2042.28 222 2099.98 254.9Q2157.78 287.8 2191.48 346.4Q2225.08 405 2225.08 482.3Q2225.08 558.7 2191.28 617.2Q2157.38 675.7 2099.48 708.8Q2041.58 742 1969.28 742ZM1969.48 625.5Q2002.08 625.5 2028.58 609.4Q2054.98 593.4 2071.28 561.3Q2087.58 529.2 2087.58 482Q2087.58 434.2 2071.48 402.4Q2055.48 370.6 2028.98 354.6Q2002.48 338.5 1970.38 338.5Q1939.08 338.5 1912.08 354.6Q1885.18 370.6 1868.88 402.5Q1852.68 434.4 1852.68 482.1Q1852.68 529.1 1868.88 561.3Q1885.18 593.4 1911.68 609.4Q1938.18 625.5 1969.48 625.5ZM2240.08 730 2422.08 482 2240.08 234H2385.68L2508.78 405.6L2631.78 234H2776.88L2594.98 482L2776.88 730H2631.78L2508.78 558.4L2385.68 730ZM2896.58 950 3020.58 674H2990.38L2787.68 234H2934.38L3080.08 551.6L3209.68 234H3353.58L3039.68 950ZM3394.68 735Q3357.38 735 3334.08 712.3Q3310.88 689.7 3310.88 657.5Q3310.88 624.1 3334.08 601.4Q3357.38 578.8 3394.68 578.8Q3431.38 578.8 3454.38 601.4Q3477.48 624.1 3477.48 657.5Q3477.48 689.7 3454.38 712.3Q3431.38 735 3394.68 735Z" />
             </svg>
-            <b>Proxy</b><i>.</i>
+            <!-- the logo's end -->
           </span>
-          <button type="button" class="top-btn" id="settingsBtn" aria-label="Settings" title="Settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><path d="M13 4.5h4v5h-4zM7 14.5h4v5H7z" /></svg>
-          </button>
+          <span class="top-actions">
+            <!-- The HProxy account (1.2.0, optional): "Your proxies" opens at its account dialog, where
+                 Chrome's sign-in window can open (a popup closes the moment that window takes the
+                 focus). The head is filled while signed in. -->
+            <button type="button" class="top-btn" id="accountBtn" aria-label="Sign in with HProxy" title="Sign in with HProxy">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5c1.3-3.4 3.9-5.2 7-5.2s5.7 1.8 7 5.2" /></svg>
+            </button>
+            <button type="button" class="top-btn" id="settingsBtn" aria-label="Settings" title="Settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><path d="M13 4.5h4v5h-4zM7 14.5h4v5H7z" /></svg>
+            </button>
+          </span>
         </header>
 
         <p class="hero-state"><span id="statusTitle">Not connected</span></p>
@@ -86,10 +105,10 @@
               <p class="now-address">
                 <span class="now-flag" id="nowFlag"></span>
                 <span class="now-ip" id="subIp" hidden></span>
+                <button type="button" id="newIpBtn" class="btn btn--xs btn--light" title="The next proxy of the same group" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95" /><path d="M19 4.5V9h-4.5" /></svg><span id="newIpWords">New IP</span></button>
               </p>
               <p class="now-sub">
                 <span class="now-words" id="subWords"></span>
-                <button type="button" id="newIpBtn" class="link-btn" hidden>New IP</button>
               </p>
             </div>
           </div>
@@ -97,6 +116,43 @@
       </section>
 
       <div class="scroller" id="scroller">
+        <!-- Connected through (1.2.1, the app's Connect page made small, few words and few buttons):
+             what the switch connects through, one row; Change opens "Where to"
+             (popup.js drawThrough, openWhere). -->
+        <button type="button" class="through" id="throughRow" hidden>
+          <span class="through-lead" id="throughLead" aria-hidden="true"></span>
+          <span class="through-main">
+            <span class="through-label" id="throughLabel">Connects through</span>
+            <span class="through-name" id="throughName"></span>
+          </span>
+          <span class="through-go">Change<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+        </button>
+        <!-- Nothing to connect yet: the one way in ("Your proxies" on its box: paste a list or drop a
+             file), and for an HProxy customer the sign-in. -->
+        <div class="start" id="startBox" hidden>
+          <button type="button" id="addFirst" class="btn btn--lg btn--primary btn--block"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Add proxies</button>
+          <button type="button" id="startSignIn" class="btn btn--block" hidden><svg class="solid" viewBox="0 0 22 26" aria-hidden="true"><path d="M0 0V0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0V0Z" /><rect x="14.2188" width="7.21633" height="26" /><path d="M7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349V26Z" /></svg>Sign in with HProxy</button>
+        </div>
+        <!-- "This site" (1.0.7; a choice of ways since 1.2.0, popup.js drawSiteNow): while connected,
+             the site of the tab in front and the way it goes: through your proxy, no proxy, or always
+             through one of your saved proxies (routes.js). The page loads the new way once reloaded. -->
+        <section class="site-now" id="siteNow" hidden>
+          <span class="site-now-words"><b id="siteHost"></b></span>
+          <select class="select select--sm" id="siteVia" aria-label="The way this site goes"></select>
+          <button type="button" class="btn btn--sm" id="siteReload" title="Load this page the new way" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95" /><path d="M19 4.5V9h-4.5" /></svg>Reload</button>
+        </section>
+        <p class="msg site-said" id="siteSaid" hidden></p>
+
+        <!-- The quiet rating ask (1.0.7, popup.js drawRate): after a week and three good days,
+             twice at most, never anything in return. -->
+        <section class="rate-ask" id="rateAsk" hidden>
+          <span class="rate-words">Is HProxy useful to you?</span>
+          <span class="btn-row">
+            <button type="button" class="btn btn--sm btn--primary" id="rateGo">Rate it</button>
+            <button type="button" class="btn btn--sm" id="rateLater">Not now</button>
+          </span>
+        </section>
+
         <!-- The checks of this connection (analyzer.js), one line that opens. -->
         <!-- data-state: "running" while the checks run, "done" once they have
              settled for the connection as it is (tests wait for it); absent
@@ -112,93 +168,99 @@
             </button>
           <div class="checks-body" id="checksBody" hidden>
             <div class="checks-list" id="analyzeList"></div>
-            <button type="button" id="reanalyze" class="link-btn">Check again</button>
+            <button type="button" id="reanalyze" class="btn btn--sm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95" /><path d="M19 4.5V9h-4.5" /></svg>Check again</button>
           </div>
-        </section>
-
-        <!-- The computer app's menu: the current one solid blue, which slides to
-             the one you press. It stays while the list scrolls under it. -->
-        <div class="tabs-band">
-          <nav class="tabs" id="surfaces" role="tablist" aria-label="Where to connect">
-            <i class="tabs-bar" id="tabsBar" aria-hidden="true"></i>
-            <button type="button" class="tab is-on" data-surface="proxies" role="tab" aria-selected="true">
-              My proxies<span class="count" id="savedCount" hidden></span>
-            </button>
-            <button type="button" class="tab" data-surface="vpn" role="tab" aria-selected="false">Free</button>
-          </nav>
-        </div>
-
-        <section class="panel" id="surface-proxies">
-          <!-- One field, one button. Which protocol the proxy speaks is found by
-               testing it in this browser (background.js, pinFind); the line and
-               its login never leave it. -->
-          <div class="add">
-            <input id="byoInput" class="input" placeholder="Like 198.51.100.7:8080:user:pass" autocomplete="off" spellcheck="false" aria-label="Paste a proxy to connect" />
-            <button type="button" id="byoConnect" class="btn btn--primary">Connect</button>
-          </div>
-          <div id="byoMsg" class="msg" hidden></div>
-
-          <div class="search" id="savedSearchBox" hidden>
-            <input id="savedSearch" class="input input--search" placeholder="Search your proxies" autocomplete="off" spellcheck="false" aria-label="Search your proxies" />
-          </div>
-          <!-- Once a saved proxy has a last day: how many plans end within three
-               days or have ended (else when the next one ends), and the list's
-               order, newest first or the soonest last day first. -->
-          <div id="expiryNote" class="expiry-note" hidden>
-            <span id="expiryWords" class="expiry-words"></span>
-            <button type="button" id="expirySort" class="link-btn">Soonest first</button>
-          </div>
-          <div id="byoList" class="list"></div>
-
-          <!-- Hidden until "Sign in with HProxy" has its server route (popup.js,
-               PLANS_LIVE). The markup stays so switching it on is one line. -->
-          <div id="plansBlock" hidden>
-            <div class="list-head">
-              <span class="list-title">Your HProxy plans</span>
-            </div>
-            <div id="mineList" class="list"></div>
-          </div>
-        </section>
-
-        <section class="panel" id="surface-vpn" hidden>
-          <div class="search">
-            <input id="countrySearch" class="input input--search" placeholder="Search a country" autocomplete="off" spellcheck="false" aria-label="Search a country" />
-          </div>
-          <div class="list">
-            <div id="quickBtn" class="row row--quick" role="button" tabindex="0">
-              <span class="row-lead" aria-hidden="true">
-                <svg class="solid" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" /></svg>
-              </span>
-              <span class="row-main">
-                <span class="row-name" id="quickMain">Fastest free proxy</span>
-                <span class="row-meta" id="quickSub">Any country, tested before you use it</span>
-              </span>
-              <span class="row-go" id="quickGo" aria-hidden="true">Connect</span>
-            </div>
-          </div>
-
-          <div class="list-head" id="favHead" hidden>
-            <span class="list-title">Favorites</span>
-          </div>
-          <div id="favList" class="list"></div>
-
-          <div class="list-head">
-            <span class="list-title">Countries</span>
-            <button type="button" id="reloadCountries" class="link-btn">Refresh</button>
-          </div>
-          <div id="countryList" class="list">
-            <p class="hint">Loading countries</p>
-          </div>
-          <p class="hint hint--note">Free public proxies, tested here before any page goes through them. Never sign in or pay through one.</p>
         </section>
 
         <p class="hand-loaded" id="handLoaded" hidden>
           This copy was loaded by hand and never updates.
-          <a class="link-btn" href="https://chromewebstore.google.com/detail/mnbaebpfkhopgljijkaoogbadedkffjo" target="_blank" rel="noopener">Get it from the Chrome Web Store</a>
+          <a class="btn btn--sm" href="https://chromewebstore.google.com/detail/mnbaebpfkhopgljijkaoogbadedkffjo" target="_blank" rel="noopener">Get it from the Chrome Web Store<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" /></svg></a>
         </p>
 
       </div>
     </main>
+
+    <!-- Where to (1.2.1, the app's own word): what the switch connects through, chosen here, behind
+         "Change" on the main view as in the app's Connect page. Choosing a proxy or a plan connects it and
+         comes back; Add proxies opens "Your proxies" on its box (paste a list or drop a file). -->
+    <section class="page sheet" id="where" aria-label="Where to" hidden>
+      <header class="sheet-top">
+        <button type="button" class="top-btn" id="whereBack" aria-label="Back" title="Back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" /></svg>
+        </button>
+        <h1>Where to</h1>
+      </header>
+      <div class="scroller" id="whereScroller">
+        <section class="panel where-add">
+          <!-- Add proxies (1.2.1): one clear button that says it and lands where a list is pasted or a
+               file dropped: the one blue button here. "Your proxies"
+               opens on its box, where a list is pasted or a file dropped (popup.js, openManager). -->
+          <button type="button" id="addList" class="btn btn--lg btn--primary btn--block add-proxies"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Add proxies</button>
+          <!-- Or a line pasted right here, a whole list too (1.1.0). Which protocol it speaks is found
+               by testing it in this browser (background.js, pinFind); the line and its login never
+               leave it. -->
+          <div class="add">
+            <input id="byoInput" class="input" placeholder="Or paste a proxy here" autocomplete="off" spellcheck="false" aria-label="Paste a proxy to connect" />
+            <button type="button" id="byoConnect" class="btn">Connect</button>
+          </div>
+          <div id="byoMsg" class="msg" hidden></div>
+          <!-- A list pasted above stays here: saved, then tested in the background (popup.js,
+               pasteList); the ones that did not answer go with one press. -->
+          <button type="button" id="byoRemoveDead" class="btn btn--sm btn--loss" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 13h9l1-13M9.5 7V4.5h5V7" /></svg><span id="byoRemoveDeadWords"></span></button>
+
+
+        </section>
+        <!-- Your HProxy plans (1.2.0, popup.js drawPlans), signed in only: each plan that makes lines
+             here, connected with a country, a city where the plan has them, rotating or sticky (the
+             plan's own choices, account.js choicesOf). The plan makes the line each time
+             (background.js planConnect); it is never saved in the list below. -->
+        <section class="plans" id="plansBlock" aria-label="Your HProxy plans" hidden>
+          <div class="plans-head">
+            <h2 class="plans-title" id="planTitle">Your HProxy plans</h2>
+            <span class="plans-left" id="planLeft"></span>
+          </div>
+          <p class="plans-none" id="planNone" hidden></p>
+          <div class="plans-grid" id="planControls" hidden>
+            <select class="select wide" id="planPick" aria-label="Plan" hidden></select>
+            <select class="select" id="planCountry" aria-label="Country"><option value="">Any country</option></select>
+            <select class="select" id="planCity" aria-label="City" hidden><option value="">Any city</option></select>
+            <select class="select" id="planSession" aria-label="Rotating or sticky"><option value="0">Rotating IP</option></select>
+            <button type="button" class="btn btn--primary" id="planGo"><span id="planGoWords">Connect</span></button>
+          </div>
+          <a class="btn btn--sm" id="planBuy" href="https://hproxy.com/residential-proxies?utm_source=chrome-extension&amp;utm_medium=extension&amp;utm_content=plans-none" target="_blank" rel="noopener" hidden>Get proxies<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" /></svg></a>
+          <p class="msg bad" id="planMsg" role="status" hidden></p>
+        </section>
+
+        <!-- The title over your proxies, with how many there are. It stays while
+             the list scrolls under it. Until 1.0.9 two tabs stood here, My
+             proxies and Free, with a solid blue bar under the current one. -->
+        <div class="tabs-band" id="tabsBand">
+          <div class="band-row">
+            <h2 class="band-title">My proxies<span class="count" id="savedCount" hidden></span></h2>
+            <!-- The four orders of "Your proxies" (places.js SAVED_SORTS), filled by popup.js. -->
+            <select id="savedOrder" class="select select--sm" aria-label="Order of your proxies" hidden></select>
+          </div>
+        </div>
+
+        <section class="panel" id="surface-proxies">
+          <div class="search" id="savedSearchBox" hidden>
+            <input id="savedSearch" class="input input--search" placeholder="Search your proxies" autocomplete="off" spellcheck="false" aria-label="Search your proxies" />
+          </div>
+          <!-- Once a saved proxy has a last day: how many plans end within three
+               days or have ended, else when the next one ends. The order is the
+               title row's (savedOrder). -->
+          <div id="expiryNote" class="expiry-note" hidden>
+            <span id="expiryWords" class="expiry-words"></span>
+          </div>
+          <div id="byoList" class="list"></div>
+          <!-- Every option of your proxies (names, groups, Test all, Export, the log, Account): the
+               "Your proxies" page, the computer app's My proxies. Shown once there is something to
+               manage (popup.js, drawSaved). -->
+          <button type="button" id="openManager" class="btn btn--block manage-proxies" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h1M4.5 12h1M4.5 17.5h1" /></svg>Manage your proxies</button>
+        </section>
+
+      </div>
+    </section>
 
     <!-- Settings, a page of its own behind the gear. -->
     <section class="page sheet" id="sheet" aria-label="Settings" hidden>
@@ -210,6 +272,16 @@
       </header>
 
       <div class="sheet-list">
+        <!-- Help and ideas (1.1.0: questions, and what people want done better): the chat on hproxy.com, which opens by
+             itself on a link ending in #chat (the chat's own launcher, w.js). A person answers. -->
+        <section class="set">
+          <div class="set-row set-row--plain">
+            <span>Help and ideas</span>
+            <a class="btn btn--sm" id="helpChat" href="https://hproxy.com/contact?utm_source=chrome-extension&amp;utm_medium=extension&amp;utm_content=help#chat" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15v10.5h-9l-6 4.5z" /></svg>Open the chat</a>
+          </div>
+          <p class="set-words">Something not working, or an idea that would make the extension better? Write us. A person reads every message.</p>
+        </section>
+
         <!-- The kill switch (background.js): what pages do when a proxy stops answering. -->
         <section class="set">
           <label class="set-row"><span>Kill switch</span><input type="checkbox" class="toggle" id="killOn" /></label>
@@ -224,23 +296,81 @@
           <p class="set-words">If a proxy stops, the next of your saved proxies that works takes over.</p>
         </section>
 
+        <!-- Round 5 (1.0.7): the worker keeps these (background.js, OPTIONS). -->
         <section class="set">
           <label class="set-row">
-            <span>Sites</span>
-            <select class="set-select" id="sitesMode" aria-label="Which sites use the proxy">
-              <option value="all">All sites</option>
-              <option value="except">All except these</option>
-              <option value="only">Only these</option>
+            <span>Change IP every</span>
+            <select class="set-select" id="rotateEvery" aria-label="Change IP every">
+              <option value="0">Never</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">60 minutes</option>
             </select>
           </label>
-          <p class="set-words">Which sites use the proxy. A site that skips it leaves on your own address, also with the kill switch on.</p>
-          <textarea class="input set-area" id="sitesList" rows="3" placeholder="example.com, one a line" spellcheck="false" aria-label="Sites" hidden></textarea>
-          <p class="msg bad" id="sitesProblem" hidden></p>
+          <p class="set-words">
+            Moves to the next proxy of the same group in your list. Pages stay on the one in use until the next one
+            answers; a download running at that moment may stop.
+          </p>
+        </section>
+
+        <!-- Rules (1.2.0, routes.js): one site its own way, without writing patterns. Until
+             1.1.0: All sites / All except these / Only these, carried over once. -->
+        <section class="set" id="rulesSet">
+          <label class="set-row">
+            <span>Sites</span>
+            <select class="set-select" id="routesRest" aria-label="Every site without a rule">
+              <option value="proxy">All through your proxy</option>
+              <option value="direct">Only the rules below</option>
+            </select>
+          </label>
+          <p class="set-words">
+            A rule sends one site its own way: through your proxy, through no proxy, or always through one of your saved
+            proxies. The most exact site wins. A site with no proxy leaves on your own address, also with the kill switch on.
+          </p>
+          <div class="rules" id="rulesList"></div>
+          <div class="rule-add">
+            <input class="input" id="ruleSite" placeholder="example.com" autocomplete="off" spellcheck="false" aria-label="Site for a new rule" />
+            <div class="rule-add-way">
+              <select class="select" id="ruleVia" aria-label="The way it goes"></select>
+              <button type="button" class="btn btn--primary" id="ruleAdd">Add</button>
+            </div>
+          </div>
+          <p class="msg bad" id="rulesProblem" hidden></p>
+        </section>
+
+        <section class="set">
+          <label class="set-row"><span>Save data</span><input type="checkbox" class="toggle" id="saveDataOn" /></label>
+          <p class="set-words">While you're on your own proxy, pictures and videos don't load. For proxies paid by the gigabyte.</p>
+        </section>
+
+        <section class="set">
+          <label class="set-row"><span>Reconnect when Chrome starts</span><input type="checkbox" class="toggle" id="reconnectOn" /></label>
+          <p class="set-words">Off: Chrome starts on your own address, and you connect when you want.</p>
+        </section>
+
+        <!-- Chrome's own shortcuts page changes them; this lists what Chrome has (chrome.commands). -->
+        <section class="set">
+          <div class="set-row set-row--plain">
+            <span>Keyboard shortcuts</span>
+            <button type="button" class="btn btn--sm" id="keysChange"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7h17v10h-17zM7 10.5h1M11 10.5h1M15 10.5h2M8 13.5h8" /></svg>Change them</button>
+          </div>
+          <ul class="keys" id="keysList"></ul>
         </section>
 
         <section class="set">
           <label class="set-row"><span>Dark look</span><input type="checkbox" class="toggle" id="darkOn" /></label>
           <p class="set-words">The look of the computer app. Off: white.</p>
+        </section>
+
+        <!-- Crash reports (crash.js): on unless switched off here. -->
+        <section class="set">
+          <label class="set-row"><span>Send crash reports</span><input type="checkbox" class="toggle" id="crashOn" /></label>
+          <p class="set-words">
+            When the extension breaks: what broke and where, with every address, login and port taken out. Never a
+            proxy, a site you visit or anything you type.
+          </p>
         </section>
 
         <!-- The usage counts' switch and the last report exactly as it went. -->
@@ -256,13 +386,20 @@
 
       <footer class="foot">
         <span id="footNote"></span>
-        <a class="link-btn" href="https://hproxy.com" target="_blank" rel="noopener">hproxy.com</a>
+        <a class="btn btn--sm" href="https://hproxy.com/?utm_source=chrome-extension&amp;utm_medium=extension&amp;utm_content=settings" target="_blank" rel="noopener">Made by HProxy<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" /></svg></a>
       </footer>
     </section>
 
     <!-- The last days of saved proxies, read as the worker reads them (expiry.js). -->
     <script src="expiry.js"></script>
     <script src="failure.js"></script>
+    <!-- What a saved proxy is, and the computer app's ways of keeping them (1.0.7). -->
+    <script src="places.js"></script>
+    <!-- A site read the way a person writes it, and the way each site goes (1.2.0). -->
+    <script src="sites.js"></script>
+    <script src="routes.js"></script>
+    <!-- The optional HProxy account: plans, the copy of your list (1.2.0). -->
+    <script src="account.js"></script>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

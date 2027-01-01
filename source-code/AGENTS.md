@@ -43,6 +43,9 @@ Everything in this repository, and every commit message, can be read by anyone.
 - **No suppliers, no competitors by name** in code or docs. Research notes stay
   in the private repository, never here.
 - **Commit messages follow the same rules**, since they are published with the code.
+- **The build holds the repository to these rules:** `desktop-app/scripts/check-public.mjs` (part of
+  `npm run build`, so of every release build) reads every file git keeps here and stops at a person
+  named or quoted, a private place, a sister business or a rival by name, with the file and the line.
 
 ## Rules that keep the verdicts honest
 

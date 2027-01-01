@@ -7,6 +7,7 @@
    The reducer is plain, so it can be tested without a window; the store at the end wires it to
    the app (no React in here: HelpPage.tsx reads it with useSyncExternalStore). */
 
+import { ACCOUNT_LIVE } from "./accountOffer";
 import { chatClose, chatOpen, chatRead, chatSend, onChat, type ChatEvent } from "./tauri";
 
 export type Sent = "sending" | "delivered" | "read" | "failed";
@@ -210,7 +211,7 @@ function createSupportChat() {
       set({ ...state, link: "opening" });
       await listen();
       try {
-        await chatOpen(state.token ?? readToken());
+        await chatOpen(state.token ?? readToken(), !ACCOUNT_LIVE);
       } catch {
         set({ ...state, link: "down" });
       }
@@ -245,6 +246,18 @@ function createSupportChat() {
     close(): void {
       void chatClose();
       set({ ...state, link: "closed" });
+    },
+
+    /** The person signed out (lib/account.ts): the socket that knew them closes, and their thread is forgotten here,
+        so whoever signs in next on this computer starts with their own. */
+    forget(): void {
+      void chatClose();
+      try {
+        localStorage.removeItem(TOKEN_KEY);
+      } catch {
+        /* nothing kept, nothing to forget */
+      }
+      set({ ...START });
     },
   };
   return store;

@@ -171,7 +171,7 @@ async fn a_script_switches_the_list_and_open_tunnels_follow() {
     let stats = Arc::new(Stats::default());
     let (relay, _stop) = start(Source::List(list), Arc::clone(&stats)).await;
 
-    let (code, head, body) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (code, head, body) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert_eq!(code, 200, "{head}");
     assert!(head.contains("Content-Type: application/json"), "{head}");
     let s = json(&body);
@@ -186,7 +186,7 @@ async fn a_script_switches_the_list_and_open_tunnels_follow() {
     // The switch, with a body the way many clients send a POST.
     let (code, _, body) = send(
         relay,
-        "POST /hproxy/new-ip HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+        "POST /hproxy/new-ip HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
     )
     .await;
     assert_eq!(code, 200, "{body}");
@@ -207,14 +207,18 @@ async fn a_script_switches_the_list_and_open_tunnels_follow() {
     assert_eq!(through_a.load(Ordering::SeqCst), 1, "nothing new went through A");
 
     // The status agrees, and counts the two tunnels and none of the pages.
-    let (_, _, body) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (_, _, body) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     let s = json(&body);
     assert_eq!(s["member"], 2);
     assert_eq!(s["stats"]["connections"], 2, "{s}");
     assert_eq!(stats.snapshot().connections, 2);
 
     // Proxy 1 again, by its number.
-    let (code, _, body) = send(relay, "POST /hproxy/new-ip?member=1 HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (code, _, body) = send(
+        relay,
+        "POST /hproxy/new-ip?member=1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+    )
+    .await;
     assert_eq!((code, json(&body)["member"].as_u64()), (200, Some(1)));
 }
 
@@ -255,19 +259,19 @@ async fn a_web_page_is_turned_away_and_a_wrong_address_says_where_the_pages_are(
 
     let (code, _, body) = send(
         relay,
-        "POST /hproxy/new-ip HTTP/1.1\r\nHost: x\r\nOrigin: https://example.com\r\nSec-Fetch-Site: cross-site\r\nContent-Length: 0\r\n\r\n",
+        "POST /hproxy/new-ip HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://example.com\r\nSec-Fetch-Site: cross-site\r\nContent-Length: 0\r\n\r\n",
     )
     .await;
     assert_eq!(code, 403, "{body}");
-    let (_, _, body) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (_, _, body) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert_eq!(json(&body)["member"], 1, "the page switched nothing");
 
-    let (code, _, body) = send(relay, "GET /hproxy/next HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (code, _, body) = send(relay, "GET /hproxy/next HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert_eq!(code, 404);
     assert!(json(&body)["pages"]["/hproxy/new-ip"].is_string(), "{body}");
 
     // The port opened as a web page still says what it is, and now where the pages are.
-    let (code, _, body) = send(relay, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (code, _, body) = send(relay, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert_eq!(code, 400);
     assert!(body.contains("/hproxy/status"), "{body}");
 }
@@ -282,20 +286,44 @@ async fn the_relay_for_other_devices_asks_its_login_on_the_pages_too() {
     let (relay, _stop) = start_network(Source::Fixed(at(up)), login).await;
     let basic = upstream::basic("name", "secret");
 
-    let (code, head, _) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (code, head, _) = send(relay, "GET /hproxy/status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert_eq!(code, 401, "{head}");
     assert!(head.contains("WWW-Authenticate: Basic"), "{head}");
 
     for header in ["Authorization", "Proxy-Authorization"] {
         let (code, _, body) = send(
             relay,
-            &format!("GET /hproxy/status HTTP/1.1\r\nHost: x\r\n{header}: {basic}\r\n\r\n"),
+            &format!("GET /hproxy/status HTTP/1.1\r\nHost: 127.0.0.1\r\n{header}: {basic}\r\n\r\n"),
         )
         .await;
         assert_eq!(code, 200, "{header}: {body}");
     }
 
     // The proxy itself still answers a missing login the proxy's way.
-    let (code, _, _) = send(relay, "CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    let (code, _, _) = send(relay, "CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await;
     assert_eq!(code, 407);
+}
+
+#[tokio::test]
+async fn a_page_asked_by_a_rebound_name_is_refused() {
+    let (up, _) = fake_upstream().await;
+    let (relay, _stop) = start(Source::Fixed(at(up)), Arc::new(Stats::default())).await;
+
+    // A web page that pointed its own name at 127.0.0.1 sends that name as Host,
+    // and an older browser marks nothing else.
+    let (code, _, body) = send(
+        relay,
+        "GET /hproxy/status HTTP/1.1\r\nHost: rebound.example:8080\r\n\r\n",
+    )
+    .await;
+    assert_eq!(code, 403, "{body}");
+    assert!(body.contains("DNS rebinding"), "{body}");
+    let (code, _, _) = send(relay, "POST /hproxy/new-ip HTTP/1.1\r\nHost: rebound.example\r\n\r\n").await;
+    assert_eq!(code, 403, "a rebound name switches nothing either");
+
+    // The same pages asked by this machine's own names answer.
+    for host in ["localhost:8080", "127.0.0.1", "[::1]"] {
+        let (code, _, body) = send(relay, &format!("GET /hproxy/status HTTP/1.1\r\nHost: {host}\r\n\r\n")).await;
+        assert_eq!(code, 200, "{host}: {body}");
+    }
 }

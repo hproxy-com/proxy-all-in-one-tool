@@ -2,20 +2,7 @@
    network-friendly ones. */
 
 import { DEFAULT_FRAUD_SERVICE, fraudServicesOf, isFraudService, type FraudKeys, type FraudServiceId } from "./fraud";
-import {
-  DEFAULT_BACKGROUND,
-  DEFAULT_CONNECT_DESIGN,
-  DEFAULT_CONNECT_LOOK,
-  DEFAULT_HUB_STYLE,
-  isBackground,
-  isConnectDesign,
-  isConnectLook,
-  isHubStyle,
-  type Background,
-  type ConnectDesign,
-  type ConnectLook,
-  type HubStyle,
-} from "./look";
+import { DEFAULT_BACKGROUND, isBackground, type Background } from "./look";
 import { thisDevice } from "./tauri";
 
 export type Protocols = { http: boolean; https: boolean; socks4: boolean; socks5: boolean };
@@ -68,18 +55,16 @@ export type Settings = {
   theme: "electric" | "midnight";
   /** The page behind everything: Soft by default (lib/look.ts). */
   background: Background;
-  /** How the connection card looks while connected (lib/look.ts, CONNECT_LOOKS). */
-  connectLook: ConnectLook;
-  /** How the whole Connect page is laid out (lib/look.ts, CONNECT_DESIGNS). */
-  connectDesign: ConnectDesign;
-  /** The H in the middle of the card's route: a button, a switch, or the small sign (lib/look.ts, HUB_STYLES). */
-  hubStyle: HubStyle;
   /** Closing the window keeps the app in the tray by the clock, connection
       and all (src-tauri/src/tray.rs). On by default: a VPN keeps running when
       its window closes, and so does this. */
   keepRunning: boolean;
   /** Where the Connect screen's probe goes while connected. See PROBE_PRESETS. */
   connectProbeUrl: string;
+  /** The checker's own judge, an echo address someone runs himself; empty: HProxy's judges (the Checker's look J). */
+  judgeUrl: string;
+  /** The list checked in a shuffled order, so a provider's lines are not all asked one after the other (the Checker's look K). */
+  shuffle: boolean;
   /** Also ask every working SOCKS5 proxy to relay UDP. One more round trip each. */
   measureUdp: boolean;
   /** Also pull a small payload through every working proxy and report Mbit/s. */
@@ -138,11 +123,10 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "midnight",
   // Soft, a calm grey page; the rest are in Settings.
   background: DEFAULT_BACKGROUND,
-  connectLook: DEFAULT_CONNECT_LOOK,
-  connectDesign: DEFAULT_CONNECT_DESIGN,
-  hubStyle: DEFAULT_HUB_STYLE,
   keepRunning: true,
   connectProbeUrl: "https://hproxy.com/api/free-proxy/echo",
+  judgeUrl: "",
+  shuffle: false,
   measureUdp: false,
   measureSpeed: false,
   fraudServices: [DEFAULT_FRAUD_SERVICE],
@@ -226,10 +210,16 @@ const KEY = "hproxy-checker-settings";
      · dark-2026-10-05  back to dark, the app's default from then on; the
                       extension stays white. White is one click away. */
 const LOOK = "dark-2026-10-05";
-/* The Connect page moves to Mix once (2026-10-10: the phone app's look on the computer); a page
-   picked after that stays picked. Copies saved before carry no `page`. */
-const PAGE = "mix-2026-10-10";
-type Stored = Partial<Settings> & { look?: string; page?: string; fraudService?: unknown };
+type Stored = Partial<Settings> & {
+  look?: string;
+  fraudService?: unknown;
+  /** Kept by versions before 2026-11-30 (the Connect page's design, the card's look and its H, and
+      the marker that moved everyone to Mix once): dropped when read, never saved again. */
+  page?: unknown;
+  connectDesign?: unknown;
+  connectLook?: unknown;
+  hubStyle?: unknown;
+};
 
 export function loadSettings(): Settings {
   try {
@@ -238,16 +228,13 @@ export function loadSettings(): Settings {
       const parsed = JSON.parse(raw) as Stored;
       const theme = parsed.look === LOOK ? parsed.theme : DEFAULT_SETTINGS.theme;
       // `fraudService`, one service, was kept until 2026-10-02.
-      const { look: _look, page, fraudService: oldFraudService, ...rest } = parsed;
-      void _look;
+      const { look: _look, page: _page, connectDesign: _design, connectLook: _cardLook, hubStyle: _hub, fraudService: oldFraudService, ...rest } = parsed;
+      void [_look, _page, _design, _cardLook, _hub];
       return {
         ...DEFAULT_SETTINGS,
         ...rest,
         theme: theme ?? DEFAULT_SETTINGS.theme,
         background: isBackground(parsed.background) ? parsed.background : DEFAULT_SETTINGS.background,
-        connectLook: isConnectLook(parsed.connectLook) ? parsed.connectLook : DEFAULT_SETTINGS.connectLook,
-        connectDesign: page === PAGE && isConnectDesign(parsed.connectDesign) ? parsed.connectDesign : DEFAULT_SETTINGS.connectDesign,
-        hubStyle: isHubStyle(parsed.hubStyle) ? parsed.hubStyle : DEFAULT_SETTINGS.hubStyle,
         fraudServices: fraudServicesOf(parsed.fraudServices ?? (isFraudService(oldFraudService) ? [oldFraudService] : undefined)),
         fraudKeys: keysOf(parsed.fraudKeys),
         fraudOnConnect: typeof parsed.fraudOnConnect === "boolean" ? parsed.fraudOnConnect : DEFAULT_SETTINGS.fraudOnConnect,
@@ -295,7 +282,7 @@ function keysOf(v: unknown): FraudKeys {
 
 export function saveSettings(s: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...s, look: LOOK, page: PAGE }));
+    localStorage.setItem(KEY, JSON.stringify({ ...s, look: LOOK }));
   } catch {
     /* ignore */
   }

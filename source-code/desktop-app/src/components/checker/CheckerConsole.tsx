@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import ResultsTable from "./ResultsTable";
 import {
   SAMPLE,
@@ -22,16 +23,43 @@ import {
   type GeoLabel,
   importProxyFile,
   exportTextFile,
-  copyText,
+  isMobile,
 } from "../../lib/tauri";
+import { ROUND, SIDE, usePick } from "../../lib/picks";
+import { useCopied } from "../../lib/useCopied";
+import PasteHint from "../connect/PasteHint";
 import { addRun, loadRuns } from "../../lib/history";
+import { pasteCopied, type Nothing, onMac } from "../../lib/pasteCopied";
 import { PASTE_LIST_HERE } from "../../lib/proxyExamples";
-import { toCsv, toJson, toList } from "../../lib/export";
+import { toCsv, toHostPort, toJson, toList, toWithProtocol } from "../../lib/export";
+import { JudgesPanel, YourIp } from "./CheckerTabs";
 import { setCheckRunning } from "../../lib/runState";
 import { fraudScoresAll, fraudService, scoredIp, withAnswer, type FraudSet } from "../../lib/fraud";
-import { geoApiUrl, protocolList, whatLeaves, whereChecked, type Settings } from "../../lib/settings";
+import { MAX_CONCURRENCY, MAX_WAIT_SECONDS, geoApiUrl, protocolList, whatLeaves, whereChecked, type Protocols, type Settings } from "../../lib/settings";
 import { countFeature } from "../../lib/usage";
-import { Button, Card, Dropdown, DropZone, Icon, InfoTip, Input, Roll, TextArea, useCrossbar } from "../ui";
+import { Button, Card, Check, Dropdown, DropZone, Icon, InfoTip, Input, Range, Roll, TextArea, cx, useCrossbar } from "../ui";
+
+/* The empty screen has more than one look (lib/picks.ts, "checker"): A the list beside a file, Check under them;
+   B to D the settings closer by; E to G and I A made clearer, the Check in another place each; H one box with
+   everything in it: what to do where the first line will stand, and along its foot what was found, Clear, Choose a
+   file and the Check, always blue (a press with nothing pasted yet puts the cursor in the box). All but H are drawn
+   by styles alone (styles/pages.css), in the browser preview. */
+
+/** A list in a random order, in place (Fisher and Yates): K's Shuffle. */
+function shuffled<T>(a: T[]): T[] {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const PROTO_NAMES: readonly (readonly [keyof Protocols, string])[] = [
+  ["http", "HTTP"],
+  ["https", "HTTPS"],
+  ["socks4", "SOCKS4"],
+  ["socks5", "SOCKS5"],
+];
 import { ANONS, ActiveFilters, EMPTY_FILTERS, FilterButton, LATENCY_MAX, PROTOS, activeFilterCount, type Filters, type Status } from "./FilterBar";
 
 /* The Checker screen, in look D (chosen 2026-09-23); results first since
@@ -95,6 +123,85 @@ function Unreadable({ line, reason }: { line: string; reason: string }) {
   );
 }
 
+/** G: beside the box, what a check tells; once something is in the box, what is in it, in the same places, so
+    nothing on the page moves while a list goes in. Under it a file, and Clear. */
+/** The line someone is typing in the box right now. It is judged once it is finished: a new line after it, a paste, a
+    file, or the box left. Until then a half-typed address is no "line that is not a proxy", and the notice on top does
+    not come and go with every key. */
+function useLineBeingTyped(box: RefObject<HTMLTextAreaElement | null>, text: string): string | null {
+  // A ref, set by the box's own input event before React reads the new text: a state set there, ahead of React's
+  // change event, made the box lose what was typed. Leaving the box draws again, so the finished line is judged.
+  const typing = useRef(false);
+  const [, drawAgain] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onInput = (e: Event) => {
+      const kind = (e as InputEvent).inputType ?? "";
+      typing.current = kind === "insertText" || kind === "insertCompositionText" || kind.startsWith("delete");
+    };
+    const onLeave = () => {
+      if (!typing.current) return;
+      typing.current = false;
+      drawAgain((n) => n + 1);
+    };
+    el.addEventListener("input", onInput);
+    el.addEventListener("blur", onLeave);
+    return () => {
+      el.removeEventListener("input", onInput);
+      el.removeEventListener("blur", onLeave);
+    };
+  });
+  const el = box.current;
+  if (!typing.current || !el || document.activeElement !== el) return null;
+  const at = el.selectionStart ?? text.length;
+  const end = text.indexOf("\n", at);
+  return text.slice(text.lastIndexOf("\n", at - 1) + 1, end < 0 ? text.length : end).trim() || null;
+}
+
+function WhatYouGet({ text, read, nothing, onUpload, onClear }: { text: string; read: ReturnType<typeof readList>; nothing: Nothing | null; onUpload: () => void; onClear: () => void }) {
+  const many = (n: number, one: string, more: string) => `${spaced(n)} ${n === 1 ? one : more}`;
+  const logins = read.rows.filter((r) => r.auth).length;
+  const some = text.trim() !== "";
+  return (
+    <div className="ckr-get" data-some={some || undefined}>
+      <b>{some ? "In your list" : "What you get"}</b>
+      {some ? (
+        <ul key="list">
+          {/* The box is not empty, so why a paste brought nothing is said here. */}
+          {nothing && (
+            <li key={nothing.at} className="is-warn">
+              {nothing.title}
+            </li>
+          )}
+          <li className="is-main">{many(read.rows.length, "proxy", "proxies")}</li>
+          {logins > 0 && <li>{logins > 1 && logins === read.rows.length ? "All" : spaced(logins)} with a login</li>}
+          {read.duplicates > 0 && <li>{spaced(read.duplicates)} pasted twice</li>}
+          {read.unread.length > 0 && <li className="is-warn">{many(read.unread.length, "line left out", "lines left out")}</li>}
+        </ul>
+      ) : (
+        <ul key="get">
+          <li>Which ones work</li>
+          <li>How fast each answers</li>
+          <li>Where each comes out</li>
+          <li>How well each hides you</li>
+        </ul>
+      )}
+      <div className="ckr-get-do">
+        <button type="button" onClick={onUpload}>
+          <Icon.file />
+          Choose a file
+        </button>
+        {some && (
+          <button type="button" className="is-quiet" onClick={onClear}>
+            Clear
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** After a check, the working ones shown, one press from your proxy list (since 2026-10-17). Once
     they are in it says so, with the way there. A new set of rows asks again. */
 function KeepLine({ lines, onKeep, onOpenList }: { lines: string[]; onKeep: (lines: string[]) => Promise<void>; onOpenList?: () => void }) {
@@ -140,6 +247,8 @@ function KeepLine({ lines, onKeep, onOpenList }: { lines: string[]; onKeep: (lin
 
 export default function CheckerConsole({
   settings,
+  onSettings,
+  onOpenSettings,
   onConnect,
   onSaveGroup,
   onKeep,
@@ -150,6 +259,10 @@ export default function CheckerConsole({
   names,
 }: {
   settings: Settings;
+  /** Changes the settings from here (the design round of 2026-12-15). */
+  onSettings?: (patch: Partial<Settings>) => void;
+  /** Opens the Settings page (the round's "Change"). */
+  onOpenSettings?: () => void;
   /** Names given in My proxies, by `host:port`: a checked proxy you named shows its name first. */
   names?: Map<string, string>;
   onConnect?: (raw: string) => void;
@@ -170,7 +283,21 @@ export default function CheckerConsole({
   const [text, setText] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [checking, setChecking] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const copied = useCopied();
+  const look = usePick("checker");
+  /** Why the last press of Paste brought nothing. */
+  const [nothing, setNothing] = useState<Nothing | null>(null);
+  useEffect(() => setNothing(null), [text]);
+  const oneBox = look === "H";
+  const beside = look === "G";
+  // K (2026-12-26): I's steps and J's settings, and along the top Check, Judges, Your IP and History, the way online
+  // checkers sort their parts; ours inside each.
+  const tabbed = look === "K";
+  const [ckTab, setCkTab] = useState<"check" | "judges" | "ip">("check");
+  useEffect(() => setCkTab("check"), [look]);
+  // L (2026-12-27): its bar along the top is the page's (CheckerPage.tsx: Check, Settings, History), so the box stands
+  // alone: no steps over it, no line under it saying where it checks (Settings says it), no History of its own.
+  const barAbove = look === "L" && !isMobile();
   const [dragActive, setDragActive] = useState(false);
 
   /* Fraud scores, by address, once asked for (the toolbar's "Fraud scores",
@@ -249,7 +376,10 @@ export default function CheckerConsole({
     return () => ro.disconnect();
   }, [hasRows]);
 
-  const listRead = useMemo(() => readList(text), [text]);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const readNow = useMemo(() => readList(text), [text]);
+  const typed = useLineBeingTyped(textRef, text);
+  const listRead = useMemo(() => (typed ? { ...readNow, unread: readNow.unread.filter((u) => !typed.includes(u.line)) } : readNow), [readNow, typed]);
   const parsedCount = listRead.rows.length;
 
   const cleanup = () => {
@@ -274,6 +404,8 @@ export default function CheckerConsole({
     if (demo) setText(SAMPLE);
     const parsed = parseLines(listText);
     if (parsed.length === 0) return;
+    // K's Shuffle: the list in a random order, so the lines of one provider are not asked one after the other.
+    if (settings.shuffle) shuffled(parsed);
 
     setRows(parsed);
     setChecking(true);
@@ -379,6 +511,8 @@ export default function CheckerConsole({
           timeoutMs: settings.timeoutMs,
           retries: settings.retries,
           protocols: protocolList(settings.protocols),
+          // Someone's own judge, when one is set (look J's "How it checks"); else HProxy's ladder.
+          judgeHttpUrl: settings.judgeUrl.trim() || undefined,
           geoApiUrl: geoApiUrl(settings),
           source: settings.source,
           measureUdp: settings.measureUdp,
@@ -543,17 +677,17 @@ export default function CheckerConsole({
   const filteredWorking = visible.filter((r) => r.status === "working");
   const settled = visible.filter((r) => r.status !== "pending");
 
-  const copyWorking = async () => {
-    await copyText(toList(filteredWorking));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
+  // Keyed by what is in it, so a list that changed since says Copy again.
+  const listKey = `${filteredWorking.length}:${filteredWorking[0]?.raw ?? ""}:${filteredWorking[filteredWorking.length - 1]?.raw ?? ""}`;
+  const copyWorking = () => copied.copy(listKey, toList(filteredWorking));
   const downloadTxt = () => exportTextFile("working-proxies.txt", toList(filteredWorking));
+  const downloadWithProtocol = () => exportTextFile("working-proxies-with-protocol.txt", toWithProtocol(filteredWorking));
+  const downloadHostPort = () => exportTextFile("working-proxies-host-port.txt", toHostPort(filteredWorking));
   /* Exports live in lib/export.ts, with tests. */
   const downloadCsv = () => exportTextFile("proxy-check-results.csv", toCsv(visible), "text/csv");
   const downloadJson = () => exportTextFile("proxy-check-results.json", toJson(visible), "application/json");
 
-  const textRef = useRef<HTMLTextAreaElement>(null);
+  const goRef = useRef<HTMLButtonElement>(null);
   /* Typing in by hand opens the list before there is anything in it. */
 
   /* Ctrl+V anywhere on the tab pastes into the list, unless a field has the
@@ -608,7 +742,9 @@ export default function CheckerConsole({
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key === "Enter") {
         e.preventDefault();
-        void run();
+        // L asks about lines that are no proxy first, as its Check does.
+        if (look === "L" && rows.length === 0) checkKey.current();
+        else void run();
       } else if (e.key === "Escape" && checking) {
         e.preventDefault();
         void cancel();
@@ -618,7 +754,7 @@ export default function CheckerConsole({
         searchRef.current?.select();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "c" && filteredWorking.length > 0) {
         e.preventDefault();
-        void copyWorking();
+        copyWorking();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -626,31 +762,379 @@ export default function CheckerConsole({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, checking, rows.length, filteredWorking.length, text, settings]);
 
+  // The round's pieces on the empty screen.
+  const seconds = Math.round(settings.timeoutMs / 1000);
+  // J: an own judge is being set (its address may still be empty while it is typed).
+  const [ownJudge, setOwnJudge] = useState(() => !!settings.judgeUrl.trim());
+  const protoButtons = (
+    <div className="ckr-protos-row" role="group" aria-label="Protocols to check">
+      {PROTO_NAMES.map(([k, name]) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={settings.protocols[k]}
+          data-on={settings.protocols[k] || undefined}
+          onClick={() => onSettings?.({ protocols: { ...settings.protocols, [k]: !settings.protocols[k] } })}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+  // K: every protocol (the default), or the ones chosen, with the four buttons under it.
+  const everyProtocol = PROTO_NAMES.every(([k]) => settings.protocols[k]);
+  const [choosing, setChoosing] = useState(() => !everyProtocol);
+  const protoChoice = (
+    <>
+      <div className="ckr-pick2" role="radiogroup" aria-label="Protocols">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!choosing}
+          onClick={() => {
+            setChoosing(false);
+            onSettings?.({ protocols: { http: true, https: true, socks4: true, socks5: true } });
+          }}
+        >
+          All protocols
+        </button>
+        <button type="button" role="radio" aria-checked={choosing} onClick={() => setChoosing(true)}>
+          Choose
+        </button>
+      </div>
+      {choosing && protoButtons}
+    </>
+  );
+  const pasteClipboard = () => {
+    void navigator.clipboard
+      ?.readText()
+      .then((t) => t && setText((now) => (now.trim() ? `${now.trimEnd()}\n${t}` : t)))
+      .catch(() => textRef.current?.focus());
+  };
+
+  // G's one big button always does the next thing: with nothing in the box it brings what was copied, then it checks.
+  const pasteOrCheck = () => {
+    if (parsedCount > 0) return void run();
+    textRef.current?.focus({ preventScroll: true });
+    void pasteCopied().then((copied) => {
+      if (typeof copied !== "string") return setNothing(copied);
+      setText((now) => append(now, copied));
+      goRef.current?.focus({ preventScroll: true });
+    });
+  };
+  // L's paste button: what was copied goes into the box; nothing copied, or no proxies in it, its half says so.
+  const pasteInto = () => {
+    textRef.current?.focus({ preventScroll: true });
+    void pasteCopied().then((copied) => {
+      if (typeof copied !== "string") return setNothing(copied);
+      setText((now) => append(now, copied));
+    });
+  };
+  // L (2026-12-31): lines that are no proxy are asked about first, then taken out of the list and the rest checked.
+  const [cleanAsk, setCleanAsk] = useState(false);
+  const cleanAndCheck = () => {
+    const kept = readNow.rows.map((r) => r.raw).join("\n");
+    setCleanAsk(false);
+    setText(kept);
+    void run(kept);
+  };
+  // The other versions' Check stays blue: with nothing in the box yet, a press puts the cursor there.
+  const checkOrAsk = () => {
+    if (parsedCount > 0) {
+      if (look === "L" && readNow.unread.length > 0) return setCleanAsk(true);
+      return void run();
+    }
+    textRef.current?.focus();
+  };
+  const checkKey = useRef(checkOrAsk);
+  checkKey.current = checkOrAsk;
+  const checkWords = parsedCount > 0 ? `Check ${spaced(parsedCount)} ${parsedCount === 1 ? "proxy" : "proxies"}` : "Check";
+
   if (rows.length === 0) {
     return (
       <div className="relative h-full overflow-y-auto" onDragOver={dragOn} onDragLeave={dragOff} onDrop={onDropFiles}>
-        <div className="mx-auto flex min-h-full max-w-[1600px] flex-col gap-3 px-6 pb-6 pt-1.5 max-sm:px-3">
+        <div className="ux-page mx-auto flex min-h-full max-w-[1600px] flex-col gap-3 px-6 pb-6 pt-1.5 max-sm:px-3">
           <Card tone="flat" fill pad="roomy">
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink">Check your proxies</h1>
-              {onHistory && (
+            <div className={cx("ckr-head flex items-center gap-3", SIDE ? "justify-end" : "justify-between")}>
+              {/* In the sidebar frame the sidebar names the page: no title takes the room. */}
+              {!SIDE && <h1 className="ux-pagetitle text-[24px] font-extrabold tracking-[-0.02em] text-ink">Check your proxies</h1>}
+              {onHistory && !tabbed && !barAbove && (
                 <Button variant="text" onClick={onHistory}>
                   <Icon.clock className="h-4 w-4" />
                   History
                 </Button>
               )}
+              {ROUND && (
+                <button type="button" className="ckr-btn ckr-top-check" onClick={checkOrAsk} title="Ctrl+Enter">
+                  {checkWords}
+                </button>
+              )}
             </div>
+            {tabbed && (
+              <div className="ckr-tabs" role="tablist" aria-label="The Checker">
+                {(
+                  [
+                    ["check", "Check"],
+                    ["judges", "Judges"],
+                    ["ip", "Your IP"],
+                  ] as const
+                ).map(([k, name]) => (
+                  <button key={k} type="button" role="tab" aria-selected={ckTab === k} onClick={() => setCkTab(k)}>
+                    {name}
+                  </button>
+                ))}
+                {onHistory && (
+                  <button type="button" role="tab" aria-selected={false} onClick={onHistory}>
+                    History
+                  </button>
+                )}
+              </div>
+            )}
+            {/* K: the tab's own part in place of the list; display: contents, so the other looks lay out as before. */}
+            <div className="ckr-body" data-tab={tabbed ? ckTab : undefined}>
+            {tabbed && ckTab === "judges" && <JudgesPanel settings={settings} onSettings={onSettings} />}
+            {tabbed && ckTab === "ip" && <YourIp />}
+            {/* Lines that are no proxy are said first, on top, where nobody overlooks them. */}
+            {listRead.unread.length > 0 && (
+              <div className="ckr-unread" role="status">
+                <p>
+                  <Icon.warning />
+                  {listRead.unread.length === 1
+                    ? "1 line is not a proxy and is left out"
+                    : `${spaced(listRead.unread.length)} lines are not proxies and are left out`}
+                </p>
+                <ul>
+                  {listRead.unread.slice(0, 3).map((u, i) => (
+                    <Unreadable key={i} line={u.line} reason={u.reason} />
+                  ))}
+                  {listRead.unread.length > 3 && <li className="text-ink-soft">and {spaced(listRead.unread.length - 3)} more</li>}
+                </ul>
+              </div>
+            )}
+            {ROUND && <p className="ckr-what">Each one is tested: does it work, how fast, where it comes out, and how well it hides you.</p>}
+            {ROUND && (
+              <p className="ckr-steps">
+                Paste or drop your list <Icon.arrowRight /> we detect every proxy in it <Icon.arrowRight /> you see which work
+              </p>
+            )}
             {/* The list on the left, a file on the right, a hairline between (since 2026-10-22: the
                 file's side is a big half of the box, no small button). A click on the right half opens
                 a file, so it is the way in without dragging. */}
+            {ROUND && active && (
+              <div data-vs-section="checker" data-vs-label="Checker" data-vs-quiet>
+                <span data-vs-variant="A" data-vs-name="Today" data-vs-shown />
+                {/* L is the look that ships (2026-12-31); B to K left the row. */}
+                <span data-vs-variant="L" data-vs-name="One bar on top (Check, Settings, History), the box in two halves a line apart" />
+              </div>
+            )}
+            {ROUND && (
+              <div className="ckr-tools">
+                <button type="button" onClick={pasteClipboard}>
+                  <Icon.clipboard />
+                  Paste what I copied
+                </button>
+                <button type="button" onClick={() => void onUpload()}>
+                  <Icon.file />
+                  Choose a file
+                </button>
+              </div>
+            )}
+            {oneBox ? (
+              <div className="ux-listbox ckr-one mt-3" data-dragging={dragActive ? "" : undefined}>
+                <div className="relative min-h-[200px] min-w-0 flex-1">
+                  <TextArea value={text} onChange={setText} placeholder="" label="Proxy list" inputRef={textRef} />
+                  {!text && <PasteHint file />}
+                </div>
+                <div className="ckr-foot">
+                  {text.trim() && (
+                    <span className="say num">
+                      <b>{spaced(parsedCount)}</b> {parsedCount === 1 ? "proxy" : "proxies"}
+                      {listRead.rows.some((r) => r.auth) && <>, {spaced(listRead.rows.filter((r) => r.auth).length)} with a login</>}
+                      {listRead.duplicates > 0 && <>, {spaced(listRead.duplicates)} pasted twice</>}
+                    </span>
+                  )}
+                  {text.trim() && (
+                    <button type="button" className="px-word" onClick={() => setText("")}>
+                      Clear
+                    </button>
+                  )}
+                  <button type="button" className="px-word is-strong file" onClick={() => void onUpload()}>
+                    <Icon.file />
+                    Choose a file
+                  </button>
+                  <button type="button" className="px-add" onClick={checkOrAsk} title="Ctrl+Enter">
+                    {checkWords}
+                  </button>
+                </div>
+              </div>
+            ) : beside ? (
+              <>
+                <div className="ux-listbox ckr-two mt-3" data-dragging={dragActive ? "" : undefined}>
+                  <div className="ckr-in">
+                    <TextArea value={text} onChange={setText} placeholder="" label="Proxy list" inputRef={textRef} />
+                    {!text && (
+                      <div className="ckr-hint" aria-hidden="true">
+                        {/* A press that brought nothing says why, coming up again with each one. */}
+                        <b key={nothing?.at ?? "paste"} data-asked={nothing ? "" : undefined}>
+                          {nothing?.title ?? "Paste your proxies here."}
+                        </b>
+                        <span>{nothing?.words ?? "We detect them automatically, in any format, one per line."}</span>
+                        <code>
+                          <span>198.51.100.7:8080</span> <span>user:pass@203.0.113.24:3128</span> <span>socks5://192.0.2.44:1080</span>
+                        </code>
+                      </div>
+                    )}
+                  </div>
+                  <WhatYouGet text={text} read={listRead} nothing={nothing} onUpload={() => void onUpload()} onClear={() => setText("")} />
+                </div>
+                <button ref={goRef} type="button" className="ckr-btn ckr-wide" onClick={pasteOrCheck} title={parsedCount > 0 ? "Ctrl+Enter" : "Takes what is on your clipboard"}>
+                  {parsedCount > 0 ? checkWords : "Paste what I copied"}
+                </button>
+              </>
+            ) : (
             <div className="ux-listbox mt-4 min-h-[260px] flex-1">
               <div className="relative min-h-[200px] min-w-0 flex-1">
                 <TextArea value={text} onChange={setText} placeholder={PASTE_HERE} label="Proxy list" inputRef={textRef} />
+                {!text.trim() && barAbove && (
+                  // L (2026-12-31): the box's left half said the way its right half says (DropZone): a mark, what goes
+                  // here, "or", a button the same as Choose a file, and the shortcut. It gives way to the first line.
+                  <div className="ckr-hint" data-call="">
+                    <Icon.clipboard className="mark" />
+                    {/* A press that brought nothing says why, coming up again with each one. */}
+                    <b key={nothing?.at ?? "paste"} data-asked={nothing ? "" : undefined}>
+                      {nothing?.title ?? "Paste your proxies here"}
+                    </b>
+                    <span className="or">or</span>
+                    <button type="button" className="ckr-hint-paste" onClick={pasteInto}>
+                      Paste what I copied
+                    </button>
+                    <span className="kinds">{nothing?.words ?? `${onMac() ? "⌘V" : "Ctrl+V"} works too`}</span>
+                  </div>
+                )}
+                {ROUND && !text.trim() && !barAbove && (
+                  <div className="ckr-hint" aria-hidden="true">
+                    <b>Paste your proxies here.</b>
+                    <span>We detect them automatically, in any format, one per line.</span>
+                    <code>198.51.100.7:8080 · user:pass@203.0.113.24:3128 · socks5://192.0.2.44:1080</code>
+                    <span className="ckr-hint-file">Or drop a file here.</span>
+                  </div>
+                )}
               </div>
               <DropZone dragging={dragActive} onChoose={() => void onUpload()} />
+              {ROUND && (
+                <div className="ckr-side">
+                  <div className="ckr-set">
+                    <b>Protocols</b>
+                    {tabbed ? protoChoice : protoButtons}
+                  </div>
+                  <div className="ckr-set">
+                    <b>
+                      Wait per proxy <span className="num">{seconds} s</span>
+                    </b>
+                    <Range value={seconds} onChange={(v) => onSettings?.({ timeoutMs: Math.max(1000, v * 1000) })} min={1} max={MAX_WAIT_SECONDS} label="Wait per proxy" />
+                  </div>
+                  <div className="ckr-set">
+                    <b>
+                      Checks at once <span className="num">{settings.concurrency}</span>
+                    </b>
+                    <Range value={settings.concurrency} onChange={(v) => onSettings?.({ concurrency: v })} min={1} max={MAX_CONCURRENCY} label="Checks at once" />
+                  </div>
+                  {/* J (2026-12-26): the judge, the tries and where it runs, beside the list; K keeps the judge in its tab. */}
+                  {!tabbed && (
+                  <div className="ckr-set ckr-set-j">
+                    <b>Judge</b>
+                    <div className="ckr-pick2" role="radiogroup" aria-label="Judge">
+                      {(
+                        [
+                          ["ours", "HProxy"],
+                          ["own", "My own"],
+                        ] as const
+                      ).map(([k, name]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          role="radio"
+                          aria-checked={k === "own" ? ownJudge : !ownJudge}
+                          onClick={() => {
+                            setOwnJudge(k === "own");
+                            if (k === "ours") onSettings?.({ judgeUrl: "" });
+                          }}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    {ownJudge && (
+                      <input
+                        className="ckr-judge"
+                        value={settings.judgeUrl}
+                        onChange={(e) => onSettings?.({ judgeUrl: e.target.value })}
+                        placeholder="http://judge.example.com/echo"
+                        aria-label="Your judge's address"
+                        spellCheck={false}
+                      />
+                    )}
+                  </div>
+                  )}
+                  <div className="ckr-set ckr-set-j">
+                    <b>Tries per proxy</b>
+                    <div className="ckr-pick2" role="radiogroup" aria-label="Tries per proxy">
+                      {[1, 2, 3].map((n) => (
+                        <button key={n} type="button" role="radio" aria-checked={settings.retries + 1 === n} onClick={() => onSettings?.({ retries: n - 1 })}>
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ckr-set ckr-set-j">
+                    <b>Checked from</b>
+                    <div className="ckr-pick2" role="radiogroup" aria-label="Checked from">
+                      {(
+                        [
+                          ["local", "This computer"],
+                          ["api", "HProxy's servers"],
+                        ] as const
+                      ).map(([k, name]) => (
+                        <button key={k} type="button" role="radio" aria-checked={settings.source === k} onClick={() => onSettings?.({ source: k })}>
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    {settings.source !== "local" && <small>Your list, logins too, goes to HProxy's servers for the check.</small>}
+                  </div>
+                  {tabbed && (
+                    <div className="ckr-set ckr-set-j">
+                      <Check on={settings.shuffle} onChange={(v) => onSettings?.({ shuffle: v })} label="Shuffle the order" />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+            )}
+            {ROUND && !oneBox && !beside && <div className="ckr-protos">{protoButtons}</div>}
+            {cleanAsk && <CleanAsk bad={readNow.unread} good={readNow.rows.length} onYes={cleanAndCheck} onNo={() => setCleanAsk(false)} />}
+            {/* The count and Check under the box; L, the look that ships, draws it in the installed app too (2026-12-31). */}
+            {(ROUND || look === "L") && !oneBox && !beside && (
+              <div className="ckr-row">
+                {text.trim() && (
+                  <button type="button" className="px-word" onClick={() => setText("")}>
+                    Clear
+                  </button>
+                )}
+                {parsedCount > 0 && (
+                  <span className="ckr-count">
+                    <b>{spaced(parsedCount)}</b> {parsedCount === 1 ? "proxy found" : "proxies found"}
+                    {listRead.duplicates > 0 && <>, {spaced(listRead.duplicates)} twice</>}
+                  </span>
+                )}
+                <button type="button" className="ckr-btn" onClick={checkOrAsk} title="Ctrl+Enter">
+                  {checkWords}
+                </button>
+              </div>
+            )}
 
-            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
+            {!oneBox && !beside && (
+            <div className="ckr-a-row mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button variant="solid" size="lg" onClick={() => void run()} title="Ctrl+Enter" disabled={parsedCount === 0}>
                 <Icon.listCheck className="h-[18px] w-[18px]" />
                 {parsedCount > 0 ? `Check ${spaced(parsedCount)}` : "Check"}
@@ -671,31 +1155,37 @@ export default function CheckerConsole({
                 </div>
               )}
             </div>
-
-            {listRead.unread.length > 0 && (
-              <div className="mt-4 rounded-[12px_4px_12px_4px] bg-[var(--well)] px-3.5 py-3">
-                <p className="text-[13px] font-bold text-warn">
-                  {listRead.unread.length === 1
-                    ? "1 line is not a proxy and is left out"
-                    : `${spaced(listRead.unread.length)} lines are not proxies and are left out`}
-                </p>
-                <ul className="mt-1.5 flex flex-col gap-1">
-                  {listRead.unread.slice(0, 3).map((u, i) => (
-                    <Unreadable key={i} line={u.line} reason={u.reason} />
-                  ))}
-                  {listRead.unread.length > 3 && (
-                    <li className="text-[12.5px] font-medium text-ink-soft">and {spaced(listRead.unread.length - 3)} more</li>
-                  )}
-                </ul>
-              </div>
             )}
 
-            {/* Where the list goes, in three words; the whole sentence behind the "i". */}
-            <p className="mt-4 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink-soft">
-              <Icon.shield className="h-3.5 w-3.5" />
-              {whereChecked(settings)}
-              <InfoTip label="where your list goes">{whatLeaves(settings)}</InfoTip>
-            </p>
+
+            {ROUND && (
+              <p className="ckr-sum">
+                <b className="ckr-sum-protos">
+                  {PROTO_NAMES.filter(([k]) => settings.protocols[k])
+                    .map(([, n]) => n)
+                    .join(", ") || "No protocol"}
+                </b>
+                <span className="ckr-sum-protos" aria-hidden="true">
+                  ·
+                </span>
+                {seconds} s per proxy
+                <span aria-hidden="true">·</span>
+                {spaced(settings.concurrency)} at once
+                <button type="button" onClick={() => onOpenSettings?.()}>
+                  Change
+                </button>
+              </p>
+            )}
+
+            {/* Where the list goes, in three words; the whole sentence behind the "i". L: its Settings tab says it. */}
+            {!barAbove && (
+              <p className="mt-4 flex items-center gap-1.5 text-[13px] font-semibold text-ink-soft">
+                <Icon.shield className="h-3.5 w-3.5" />
+                {whereChecked(settings)}
+                <InfoTip label="where your list goes">{whatLeaves(settings)}</InfoTip>
+              </p>
+            )}
+            </div>
           </Card>
 
           {/* The "What you have learned so far" panel was removed 2026-10-04 (off the screen
@@ -750,7 +1240,7 @@ export default function CheckerConsole({
 
   return (
     <div ref={scrollRef} className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1600px] flex-col gap-3 px-6 pb-6 pt-1.5 max-sm:px-3">
+      <div className="ux-page mx-auto flex max-w-[1600px] flex-col gap-3 px-6 pb-6 pt-1.5 max-sm:px-3">
         {/* Which proxies show: words on a hairline, the current one with the H's crossbar
             under it (ui/crossbar.ts), like Proxies' parts. At the right, while it checks,
             how far, how fast, how long is left; then the average. */}
@@ -798,7 +1288,7 @@ export default function CheckerConsole({
                   <Icon.plus className="h-4 w-4" />
                   New check
                 </Button>
-                {onHistory && (
+                {onHistory && !barAbove && (
                   <Button variant="text" size="sm" onClick={onHistory}>
                     <Icon.clock className="h-4 w-4" />
                     History
@@ -854,6 +1344,8 @@ export default function CheckerConsole({
               disabled={settled.length === 0}
               items={[
                 { label: "Working list as .txt", note: "as you gave them, with the logins, one per line", onClick: downloadTxt },
+                { label: "Working list with the protocol", note: "socks5://host:port, logins kept: how other tools read a list", onClick: downloadWithProtocol },
+                { label: "Working list as host:port", note: "no logins, the way public lists are shared", onClick: downloadHostPort },
                 { label: "Every row shown as .csv", note: "every column", onClick: downloadCsv },
                 { label: "Every row shown as .json", note: "every column, with the timings", onClick: downloadJson },
                 ...(onSaveGroup && filteredWorking.length > 0
@@ -867,10 +1359,10 @@ export default function CheckerConsole({
                   : []),
               ]}
             />
-            <Button variant="solid" onClick={() => void copyWorking()} disabled={filteredWorking.length === 0} title="Ctrl+Shift+C">
-              <Icon.copy className="h-4 w-4" />
-              {copied ? (
-                "Copied"
+            <Button variant="solid" onClick={copyWorking} disabled={filteredWorking.length === 0} title="Ctrl+Shift+C">
+              {copied.did(listKey) === "yes" ? <Icon.check className="h-4 w-4" /> : <Icon.copy className="h-4 w-4" />}
+              {copied.did(listKey) ? (
+                copied.did(listKey) === "yes" ? `Copied ${spaced(filteredWorking.length)}` : "Not copied"
               ) : (
                 <span>
                   Copy {spaced(filteredWorking.length)}
@@ -893,7 +1385,6 @@ export default function CheckerConsole({
           checking={checking}
           scrollRef={scrollRef}
           end={end}
-          onCopyRow={(r) => void copyText(`${r.host}:${r.port}`)}
           onConnectRow={onConnect ? (r) => onConnect(r.raw) : undefined}
           fraud={fraud}
           onFraud={scoreFraud}
@@ -901,5 +1392,50 @@ export default function CheckerConsole({
         />
       </div>
     </div>
+  );
+}
+
+/** Before L checks a list with lines that are no proxy (2026-12-31): how many, the first of them, and that they are
+    taken out of the list before the rest is checked. Going on in our blue; Escape and a press beside it keep the list as
+    it is. Over the whole window (a portal: the page area holds its own fixed boxes). */
+function CleanAsk({ bad, good, onYes, onNo }: { bad: { line: string }[]; good: number; onYes: () => void; onNo: () => void }) {
+  const yes = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    yes.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onNo();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [onNo]);
+  const n = bad.length;
+  return createPortal(
+    <>
+      <div className="ux-dialog-scrim" data-scrim="true" onClick={onNo} />
+      <div className="ux-dialog ux-ask ckr-clean rise-in" role="alertdialog" aria-modal="true" aria-labelledby="ckr-clean-title" aria-describedby="ckr-clean-words">
+        <b id="ckr-clean-title">{n === 1 ? "1 line is not a proxy we can use" : `${spaced(n)} lines are not proxies we can use`}</b>
+        <ul className="ckr-clean-lines">
+          {bad.slice(0, 3).map((u, i) => (
+            <li key={i}>{u.line}</li>
+          ))}
+          {n > 3 && <li className="more">and {spaced(n - 3)} more</li>}
+        </ul>
+        <p id="ckr-clean-words">
+          We take {n === 1 ? "it" : "them"} out of your list and check the other {spaced(good)}.
+        </p>
+        <div className="ux-ask-do">
+          <button type="button" className="ux-ask-no" onClick={onNo}>
+            Keep editing
+          </button>
+          <button ref={yes} type="button" className="ux-ask-yes" onClick={onYes}>
+            Clean up and check
+          </button>
+        </div>
+      </div>
+    </>,
+    document.body,
   );
 }

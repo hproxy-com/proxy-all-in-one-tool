@@ -55,6 +55,9 @@ workflows:
   # membership: an App Store Connect API key added in Codemagic (Settings > Integrations >
   # Developer Portal) under the name below, the App Group group.com.hproxy.app made once in the
   # developer portal, and the two App IDs with Network Extensions and App Groups switched on.
+  # The group ios_signing holds CERTIFICATE_PRIVATE_KEY (RSA 2048, secure, set 2026-11-16): the
+  # private key of the Apple Distribution certificate that fetch-signing-files --create makes
+  # and reuses. The maintainers keep a copy of it offline.
   ios-testflight:
     name: iPhone app to TestFlight
     instance_type: mac_mini_m2
@@ -62,6 +65,8 @@ workflows:
     integrations:
       app_store_connect: HProxy App Store Connect
     environment:
+      groups:
+        - ios_signing
       xcode: latest
     cache:
       cache_paths:

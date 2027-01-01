@@ -1,13 +1,25 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
+/** The design rounds' switcher (public/designs/, the toolbox's design/version-switcher/) is for the browser
+    preview only: a build of the app drops the folder, so no release carries it. */
+const dropDesignRounds = {
+  name: "drop-design-rounds",
+  apply: "build" as const,
+  closeBundle() {
+    rmSync(fileURLToPath(new URL("./dist/designs", import.meta.url)), { recursive: true, force: true });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), dropDesignRounds],
 
   // Flags stay files of their own, each fetched when one shows. Inlined into the stylesheet they
   // were 421 kB of its 569 kB, every country's picture parsed at every start for the few on screen

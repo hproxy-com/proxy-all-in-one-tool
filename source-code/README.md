@@ -85,7 +85,7 @@ Installers built on a machine land in `finished-installers/`, which is never com
   free lookup with no key, and from IPQualityScore, Scamalytics, proxycheck.io or
   AbuseIPDB with your own key, several at once (the highest score shows, every
   answer is named beside it). For every working proxy at once in the Checker,
-  and for the address you appear as in Connect.
+  and on a phone for the address you appear as while connected.
 - **No account, no telemetry**: there is no signup, no analytics and no usage
   tracking of any kind. See [What leaves your machine](#what-leaves-your-machine).
 - **Updates itself, safely**: the app checks at launch and every six hours,
@@ -401,7 +401,7 @@ and with what, is in [PRIVACY.md](./PRIVACY.md). The short version:
 | Your results | Nowhere. Not uploaded, not saved server-side, in any mode. |
 | The **IP addresses** you check | Sent to `hproxy.com/api/ip` to look up location and ASN, in batches. Nothing else about them is sent: not ports, not credentials, not results. The command-line tool only does this with `--geo`. |
 | Anonymity grading | Your machine asks a "judge" endpoint, through the proxy, what it saw. That is how anonymity detection works in every proxy checker. |
-| Fraud scores | Only the address being scored, from your machine straight to each service ticked in Settings: `api.ffraud.com` by default (no key), and any whose key you gave. In the Checker only when you ask; in Connect for the address you appear as, unless you turn it off. Each key goes to its own service only. |
+| Fraud scores | Only the address being scored, from your machine straight to each service ticked in Settings: `api.ffraud.com` by default (no key), and any whose key you gave. In the Checker only when you ask; on a phone also for the address you appear as while connected, unless you turn it off. Each key goes to its own service only. |
 
 To send **nothing at all**: keep checking on "This computer", turn
 geolocation off in Settings, and do not ask for fraud scores. The location and

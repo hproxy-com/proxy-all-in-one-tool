@@ -6,7 +6,7 @@ import { copyText } from "../../../lib/tauri";
 import { FraudChip } from "../../FraudScore";
 import HLetter from "../../HLetter";
 import { DigitRoll, Flag, Icon, cx } from "../../ui";
-import { ConnMessages, KillSwitchRow, LeakCheck, SystemProxyRow, connectionWords, type ConnectionCardProps } from "../ConnectionCard";
+import { ConnMessages, KillSwitchRow, LeakCheck, SystemProxyRow, connectionWords, type ConnectionCardProps } from "../ConnectionParts";
 import { useConnection } from "../connection";
 import { errorParts } from "../../../lib/connectionView";
 import { ChangeRows, useChangeList } from "../QuickChange";
@@ -338,11 +338,11 @@ export default function MixConnect({ card: p, side, note }: Props) {
           {p.view ? (
             <>
               <span className="mix-tile" data-kind={p.view.kind}>
-                {p.view.kind === "free" ? <Icon.bolt /> : p.view.cc ? <Flag cc={p.view.cc} /> : p.view.kind === "group" ? <Icon.layers /> : <Icon.globe />}
+                {p.view.cc ? <Flag cc={p.view.cc} /> : p.view.kind === "group" ? <Icon.layers /> : <Icon.globe />}
               </span>
               <span className="mix-place-words">
                 <b>{p.view.name}</b>
-                <small>{p.view.sub ?? (p.view.kind === "free" ? "The fastest one there" : "Your proxy")}</small>
+                <small>{p.view.sub ?? "Your proxy"}</small>
               </span>
               <span className="mix-change">
                 Change
@@ -414,8 +414,7 @@ function Menu({ p, w, connected }: { p: ConnectionCardProps; w: ReturnType<typeo
   const ip = health?.ok ? health.exit_ip : undefined;
   const copyIp = async () => {
     if (!ip) return;
-    await copyText(ip).catch(() => {});
-    setCopied(true);
+    setCopied(await copyText(ip));
     setTimeout(() => setCopied(false), 1200);
   };
   return (

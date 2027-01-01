@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
-import { leakDns, type DnsLeak } from "../../lib/tauri";
+import { isMobile, leakDns, type DnsLeak } from "../../lib/tauri";
 import { cachedSet, fraudScoresAll, type FraudSet } from "../../lib/fraud";
 import type { Settings } from "../../lib/settings";
 
 /* The checks on the address you appear as, once per new exit: its fraud
-   scores (Settings, Fraud score) and the DNS leak test. `exitIp` is null
-   while not connected or while the last probe failed. */
+   scores and the DNS leak test. `exitIp` is null while not connected or
+   while the last probe failed. The scores are a phone's only: its first
+   screen shows one, the computer's Dashboard shows none, and what no screen
+   shows is never asked for. */
 export function useExitChecks(exitIp: string | null, settings: Pick<Settings, "fraudOnConnect" | "fraudServices" | "fraudKeys">) {
   // Every service turned on, from the session's scores when they were asked before.
   const [exitFraud, setExitFraud] = useState<FraudSet | null>(null);
-  const { fraudOnConnect, fraudServices, fraudKeys } = settings;
+  const { fraudServices, fraudKeys } = settings;
+  const fraudOnConnect = settings.fraudOnConnect && isMobile();
   const servicesKey = fraudServices.join(",");
   useEffect(() => {
     if (!exitIp || !fraudOnConnect) {

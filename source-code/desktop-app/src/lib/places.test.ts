@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { knownPlace,
   changePlaces,
   nextWorking,
   cleanDate,
@@ -16,6 +16,7 @@ import {
   type ChangePlace,
   type GroupView,
   type ProxyView,
+  nextGroupName,
 } from "./places";
 
 describe("what a saved proxy's row says about its last check", () => {
@@ -108,11 +109,10 @@ describe("changePlaces", () => {
     expect(ids(changePlaces(proxies, groups, null, 10).places)).toEqual(["ok", "used", "G", "fresh", "new"]);
   });
 
-  it("shows the free proxy in use, and stops at the number asked for", () => {
-    const free = { kind: "free" as const, country: "", socks5: false };
-    const proxies = [checked("a", 10), checked("b", 20), checked("c", 30)];
-    expect(ids(changePlaces(proxies, [], free, 3).places)).toEqual(["free", "a", "b"]);
-    expect(changePlaces(proxies, [], free, 0).places).toEqual([]);
+  it("shows the one in use first, whatever its speed, and stops at the number asked for", () => {
+    const proxies = [checked("a", 10), checked("b", 20), checked("slow", 900)];
+    expect(ids(changePlaces(proxies, [], { kind: "proxy", id: "slow" }, 2).places)).toEqual(["slow", "a"]);
+    expect(changePlaces(proxies, [], { kind: "proxy", id: "slow" }, 0).places).toEqual([]);
   });
 });
 
@@ -126,6 +126,21 @@ describe("firstPlace", () => {
   it("with none used, the one added last (the top of its batch); with none of yours, nothing", () => {
     expect(firstPlace([proxy("new", 9, 0, 0), proxy("new2", 9, 0, 0), proxy("old", 1, 0, 0)], [])).toEqual({ kind: "proxy", id: "new" });
     expect(firstPlace([], [])).toBeNull();
+  });
+
+  it("of a list added at once takes the fastest that works, never one of an older list", () => {
+    const list = (last: (number | null | undefined)[]) =>
+      last.map((ms, i) => ({ ...(ms === undefined ? proxy(`p${i}`, 9, 0, 0) : checked(`p${i}`, ms)), addedAt: 9 }));
+    const older = { ...checked("older", 1), addedAt: 1 };
+    expect(firstPlace([...list([null, 90, 40]), older], [])).toEqual({ kind: "proxy", id: "p2" });
+    expect(firstPlace([...list([null, undefined]), older], [])).toEqual({ kind: "proxy", id: "p0" });
+    expect(firstPlace(list([null, 90]), [group("G", 0, 0)])).toEqual({ kind: "proxy", id: "p1" });
+  });
+
+  it("never a group with no proxies yet: it has nothing to connect through", () => {
+    const empty = { ...group("E", 3, 900), size: 0 };
+    expect(firstPlace([proxy("p", 1, 0, 0)], [empty])).toEqual({ kind: "proxy", id: "p" });
+    expect(firstPlace([], [empty])).toBeNull();
   });
 });
 
@@ -142,18 +157,20 @@ describe("samePlace", () => {
   it("compares places by what they connect to", () => {
     expect(samePlace({ kind: "proxy", id: "a" }, { kind: "proxy", id: "a" })).toBe(true);
     expect(samePlace({ kind: "proxy", id: "a" }, { kind: "group", id: "a" })).toBe(false);
-    expect(samePlace({ kind: "free", country: "", socks5: false }, { kind: "free", country: "", socks5: true })).toBe(false);
-    expect(samePlace({ kind: "free", country: "DE", socks5: false }, { kind: "free", country: "FR", socks5: false })).toBe(false);
     expect(samePlace(null, { kind: "group", id: "x" })).toBe(false);
   });
 
-  it("takes a free proxy picked from a list as its own place, under any country", () => {
-    const picked = { kind: "free", country: "DE", socks5: false, exit: "203.0.113.9:3128" } as const;
-    expect(samePlace(picked, { ...picked, exitCountry: "DE" })).toBe(true);
-    expect(samePlace(picked, { ...picked, country: "" })).toBe(true);
-    expect(samePlace(picked, { kind: "free", country: "DE", socks5: false })).toBe(false);
-    expect(samePlace(picked, { ...picked, exit: "203.0.113.10:3128" })).toBe(false);
-    expect(samePlace(picked, { ...picked, socks5: true })).toBe(false);
+});
+
+describe("knownPlace", () => {
+  it("keeps a proxy or a group, and reads a free pick saved before 2026-11-30, or anything else, as none", () => {
+    expect(knownPlace({ kind: "proxy", id: "a" })).toEqual({ kind: "proxy", id: "a" });
+    expect(knownPlace({ kind: "group", id: "g", extra: 1 })).toEqual({ kind: "group", id: "g" });
+    expect(knownPlace({ kind: "free", country: "DE", socks5: false })).toBeNull();
+    expect(knownPlace({ kind: "proxy" })).toBeNull();
+    expect(knownPlace({ kind: "proxy", id: "" })).toBeNull();
+    expect(knownPlace(null)).toBeNull();
+    expect(knownPlace("proxy")).toBeNull();
   });
 });
 
@@ -167,7 +184,6 @@ describe("names and tabs", () => {
   it("lists each kind of place on its own tab, and nothing picked on My proxies", () => {
     expect(tabOf({ kind: "proxy", id: "a" })).toBe("proxies");
     expect(tabOf({ kind: "group", id: "g" })).toBe("groups");
-    expect(tabOf({ kind: "free", country: "", socks5: false })).toBe("free");
     expect(tabOf(null)).toBe("proxies");
   });
 });
@@ -199,5 +215,17 @@ describe("the day a place expires", () => {
   it("is said with its year only when it is not this year's", () => {
     expect(dayWords("2026-11-14", "2026-10-15")).toBe("14 Nov");
     expect(dayWords("2027-01-02", "2026-10-15")).toBe("2 Jan 2027");
+  });
+});
+
+describe("nextGroupName", () => {
+  const g = (name: string) => ({ name }) as unknown as GroupView;
+  it("offers the number after how many groups there are", () => {
+    expect(nextGroupName([])).toBe("Group 1");
+    expect(nextGroupName([g("Streaming"), g("Work")])).toBe("Group 3");
+  });
+  it("skips a number a group already has", () => {
+    expect(nextGroupName([g("Group 3"), g("Work")])).toBe("Group 4");
+    expect(nextGroupName([g("group 2")])).toBe("Group 3");
   });
 });

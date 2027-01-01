@@ -69,15 +69,9 @@ describe("what the card says about a place", () => {
     expect(v?.sub?.startsWith("Proxy ")).toBe(false);
   });
 
-  it("names a free place by its country, or as the fastest anywhere", () => {
-    expect(placeView({ kind: "free", country: "", socks5: false }, input())).toMatchObject({ name: "Free · fastest anywhere", cc: undefined });
-    expect(placeView({ kind: "free", country: "", socks5: true }, input())?.sub).toBe("A public SOCKS5 exit, swapped for a fresh one when it dies");
-  });
-
-  it("says when the free proxy in use was swapped in for the one picked", () => {
-    const free = { kind: "free", country: "", socks5: false, exit: "5.6.7.8:3128" } as const;
-    const status = running({ kind: "pool", in_use: "http://9.9.9.9:80", can_rotate: true }, free);
-    expect(placeView(free, input({ status, connected: free }))?.sub).toBe("Now through 9.9.9.9:80, swapped in for the one you picked");
+  it("names what the relay goes through when it is no place of this version's (a free pool from before)", () => {
+    const status = running({ kind: "pool", in_use: "http://9.9.9.9:80", detail: "9.9.9.9:80 (Frankfurt, DE) 90ms", can_rotate: true });
+    expect(placeView(null, input({ status }))).toEqual({ kind: "proxy", name: "http://9.9.9.9:80", sub: "9.9.9.9:80 (Frankfurt, DE) 90ms" });
   });
 
   it("falls back to what the relay says when the place is not read yet", () => {

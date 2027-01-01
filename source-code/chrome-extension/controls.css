@@ -1,0 +1,268 @@
+/* ============================================================
+   controls.css: the buttons and fields of every page of the
+   extension (the popup, "Your proxies", the welcome tab), in the
+   website's language (the site kit, D:\DESIGN LIBRARY\MAIN DESIGN
+   WEBSITE EMPIRE\styles\hproxy\site.css, .hs-btn): solid blue for
+   the one main action of a place, a line button for every other
+   action, even corners, a small lift when pointed at.
+
+   One file since 1.2.0, so the three pages cannot drift apart:
+   until then each page carried its own .btn, and most actions were
+   blue words; since then every action is a proper button. Its
+   corners are even, never the leaf (two round, two square), which
+   read as less professional. The site kit
+   puts 12 px on a 56 px button; the same proportion here is 8 px on
+   the popup's 30 to 36 px buttons, 10 px on the large ones and 6 px
+   on the smallest, so no button ever turns into a pill.
+
+   Colours only from tokens.css (scripts/verify-design.mjs). A page
+   sizes its buttons with --btn-h (the popup 36 px, Your proxies 40).
+   ============================================================ */
+
+.btn {
+  display: inline-flex;
+  height: var(--btn-h, 36px);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 1.5px solid var(--bar);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--surface);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease,
+    translate 200ms ease;
+}
+/* Icons are plain strokes in the words' colour: never a tile behind them. */
+.btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--digi);
+  color: var(--digi);
+  translate: 0 -1px;
+}
+.btn:active:not(:disabled) {
+  translate: 0 0;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: 2px;
+}
+/* Disabled is solid grey words on a hairline, never a faded button. */
+.btn:disabled {
+  cursor: default;
+  color: var(--ink-soft);
+  border-color: var(--hairline);
+}
+
+/* The one main action of a place. */
+.btn--primary {
+  border-color: var(--digi);
+  color: #fff;
+  background: var(--digi);
+}
+.btn--primary:hover:not(:disabled) {
+  border-color: var(--digi-deep);
+  color: #fff;
+  background: var(--digi-deep);
+}
+.btn--primary:disabled {
+  border-color: var(--bar);
+  color: var(--ink-mute);
+  background: var(--bar);
+}
+
+/* A loss you asked for (delete them all): solid red. */
+.btn--danger {
+  border-color: var(--danger);
+  color: #fff;
+  background: var(--danger);
+}
+.btn--danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: #fff;
+  background: var(--danger);
+}
+
+/* A smaller loss among other actions (remove the dead ones): red words. */
+.btn--loss {
+  color: var(--danger);
+}
+.btn--loss:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* On the solid blue of the top: white, the words in blue. */
+.btn--light {
+  border-color: #fff;
+  color: var(--digi-deep);
+  background: #fff;
+}
+.btn--light:hover:not(:disabled) {
+  border-color: #fff;
+  color: var(--digi-night);
+  background: #fff;
+}
+
+.btn--sm {
+  --btn-h: 30px;
+  gap: 6px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.btn--sm svg {
+  width: 13px;
+  height: 13px;
+}
+.btn--xs {
+  --btn-h: 24px;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.btn--xs svg {
+  width: 12px;
+  height: 12px;
+}
+.btn--lg {
+  --btn-h: 46px;
+  gap: 9px;
+  padding: 0 20px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.btn--lg svg {
+  width: 17px;
+  height: 17px;
+}
+.btn--block {
+  width: 100%;
+}
+
+/* Buttons side by side. */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A field: the height and corners of the buttons beside it. */
+.input {
+  width: 100%;
+  height: var(--btn-h, 36px);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  outline: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--bar);
+  transition: box-shadow 160ms ease;
+}
+.input::placeholder {
+  color: var(--ink-soft);
+}
+.input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--digi);
+}
+
+/* A choice from a list, framed like a field. Chrome draws the arrow, in the
+   look's own colours (color-scheme, tokens.css). */
+.select {
+  height: var(--btn-h, 36px);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--bar);
+  border-radius: var(--radius-xs);
+  outline: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface);
+  transition: border-color 160ms ease;
+}
+.select:hover,
+.select:focus-visible {
+  border-color: var(--digi);
+}
+.select--sm {
+  --btn-h: 30px;
+  font-size: 12px;
+}
+
+/* An on/off switch (1.2.0: moved here from popup.css, so Settings' switches and the account's
+   "Keep a copy" switch on "Your proxies" are one control). */
+/* The big switch made small: a knob with the H's corners on a track. */
+.toggle {
+  position: relative;
+  width: 40px;
+  height: 24px;
+  flex: none;
+  margin: 0;
+  border: 1px solid var(--bar);
+  border-radius: 7px;
+  appearance: none;
+  cursor: pointer;
+  background: var(--raised);
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease;
+}
+.toggle::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--ink-soft);
+  transition:
+    transform 320ms var(--spring),
+    background-color 200ms ease;
+}
+.toggle:checked {
+  border-color: var(--digi);
+  background: var(--digi);
+}
+.toggle:checked::before {
+  transform: translateX(16px);
+  background: #fff;
+}
+.toggle:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: 2px;
+}
+
+/* A filled mark in a button (the HProxy H of "Sign in with HProxy", 1.2.0). */
+.btn svg.solid {
+  fill: currentColor;
+  stroke: none;
+}

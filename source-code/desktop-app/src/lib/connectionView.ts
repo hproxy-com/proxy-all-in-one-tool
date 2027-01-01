@@ -2,11 +2,10 @@
    places: the switch's phase and the place it shows. Plain functions, so the
    words can be tested without a window (connection.tsx calls them). */
 
-import { countryName } from "./checker";
-import { addressInUse, aboutWords, freeCountryName, groupWords, proxyTitle, spacedN } from "./connect";
+import { aboutWords, groupWords, proxyTitle, spacedN } from "./connect";
 import { lastCheckWords, samePlace, type GroupView, type Place, type ProxyView } from "./places";
 import type { ConnectStatus } from "./tauri";
-import type { Phase, TargetView } from "../components/connect/ConnectionCard";
+import type { Phase, TargetView } from "../components/connect/ConnectionParts";
 
 /** What the switch says when it was pressed with none of yours (since 2026-10-18): what to do,
     in one line anyone understands. */
@@ -71,37 +70,13 @@ export function placeView(shown: Place | null, { proxies, groups, status, connec
     const member = running && samePlace(connected, shown) ? status?.source?.member : null;
     if (g) return { kind: "group", name: g.name, sub: member != null ? `Proxy ${spacedN(member + 1)} of ${spacedN(g.size)} · ${groupWords(g)}` : groupWords(g) };
   }
-  if (shown?.kind === "free") {
-    const proto = shown.socks5 ? "SOCKS5" : "HTTP";
-    if (shown.exit) {
-      // The relay swaps a free proxy that dies, and "new IP" swaps it too:
-      // while connected, the card says when the one in use is another.
-      const inUse = running && status?.source?.kind === "pool" ? addressInUse(status.source.in_use) : null;
-      const where = countryName(shown.exitCountry);
-      return {
-        kind: "free",
-        name: `Free · ${shown.exit}`,
-        cc: shown.exitCountry?.toLowerCase(),
-        sub:
-          inUse && inUse !== shown.exit
-            ? `Now through ${inUse}, swapped in for the one you picked`
-            : `A public ${proto} proxy${where ? ` in ${where}` : ""}, swapped if it stops`,
-      };
-    }
-    return {
-      kind: "free",
-      name: shown.country ? `Free · ${freeCountryName(shown.country)}` : "Free · fastest anywhere",
-      cc: shown.country ? shown.country.toLowerCase() : undefined,
-      sub: `A public ${proto} exit, swapped for a fresh one when it dies`,
-    };
-  }
   // The places are not read yet, or the place is gone: what the relay says.
   if (running && status?.source) {
     const s = status.source;
     return {
-      kind: s.kind === "pool" ? "free" : s.kind === "list" ? "group" : "proxy",
-      name: s.kind === "pool" ? "Free proxy" : s.kind === "list" ? `A group of ${s.size ?? "your"} proxies` : s.in_use,
-      sub: s.kind === "pool" ? (s.detail ?? undefined) : s.kind === "list" ? (s.rotation ?? undefined) : undefined,
+      kind: s.kind === "list" ? "group" : "proxy",
+      name: s.kind === "list" ? `A group of ${s.size ?? "your"} proxies` : s.in_use,
+      sub: s.kind === "list" ? (s.rotation ?? undefined) : (s.detail ?? undefined),
     };
   }
   return null;

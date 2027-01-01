@@ -106,6 +106,11 @@
   --digi-hover: #2f6cf2;
   --digi-night: #012368;
   --digi-light: #8db1ff;
+  /* the logo on a dark ground (Wordmark.tsx): the H one step brighter, the word white */
+  --logo-1: #6b9bff;
+  --logo-2: #3d7bff;
+  --logo-3: #0158ff;
+  --logo-word: #ffffff;
   --accent-ink: #93b3ff;
   --accent-fill: rgba(61, 123, 255, 0.17);
   --chosen: #2b2b33;
@@ -193,11 +198,9 @@
   --color-digi-night: var(--digi-night);
   --color-digi-light: var(--digi-light);
 
-  /* Inter since 2026-10-12, as in the phone app (its numbers read evenly). DM Sans
-     stays for the wordmark: the brand's own letters. Both self-hosted
-     (@fontsource-variable, imported in main.tsx): no runtime CDN. */
+  /* Inter since 2026-10-12, as in the phone app (its numbers read evenly), self-hosted
+     (@fontsource-variable, imported in main.tsx): no runtime CDN. The logo is a drawing (Wordmark.tsx). */
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-brand: "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   /* One curve and one duration for the whole app: the website's easeOne. */
   --default-transition-duration: 300ms;
@@ -778,6 +781,23 @@ body {
 .ux-counter--quiet {
   color: var(--ink-mute);
   background: var(--field);
+}
+
+/* An address in a narrow place: the host gives way, the port always shows (components/ui/Address.tsx). */
+.ux-address {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: bottom;
+}
+.ux-address > :first-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ux-address > :last-child {
+  flex: none;
 }
 
 /* Tags: small filled chips. Neutral unless a tone is given; a tone colours
@@ -3796,6 +3816,124 @@ html[data-surface][data-theme="midnight"] {
   --divider: #1f1f24;
   --well: #0f0f12;
   --field: #1a1a1f;
+}
+
+/* The sidebar frame's colours: a black page with near-black solid cards that carry no border (a field keeps its), and
+   one blue for every solid fill, the website's own, so white words on it read at 5.5 to 1. Its white is further down. */
+html[data-shell="side"][data-theme="midnight"] {
+  --canvas: #000000;
+  --surface: #0f0f11;
+  --raised: #18181b;
+  --hover: #1d1d21;
+  --hairline: #0f0f11;
+  --bar: #2a2a30;
+  --divider: #18181b;
+  --well: #070708;
+  --field: #0f0f11;
+  --track: #2a2a30;
+  --card-edge: 0 0 #0000;
+  --digi: #0158ff;
+  --digi-deep: #0146cc;
+  --digi-hover: #1f6cff;
+}
+html[data-shell="side"] .dash {
+  --hero: #0158ff;
+}
+html[data-shell="side"][data-theme="midnight"] :is(.sn, .dash-switches) {
+  --sn-line: var(--surface);
+}
+html[data-shell="side"][data-theme="midnight"] .dash {
+  --dash-line: var(--surface);
+}
+html[data-shell="side"][data-theme="midnight"] .ai {
+  --ai-line: var(--surface);
+}
+/* White, for whoever picked it (Settings, Look): one pure white page. Nothing on it is boxed in grey: a part of the
+   page is held by its own heading, space and a hairline, what can be chosen wears our blue, what is off is ink, and
+   only a field keeps a line around it. The person's own background picture keeps the cards that make it readable. */
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) {
+  --canvas: #ffffff;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --hover: #eef1f6;
+  --ink: #0a1020;
+  --ink-mute: #48536d;
+  --hairline: #e6e9f0;
+  --bar: #c9d0de;
+  --divider: #e9ecf2;
+  --well: #ffffff;
+  --field: #ffffff;
+  --card-edge: 0 0 #0000;
+  --digi-deep: #0146cc;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) :is(.sn, .dash-switches) {
+  --sn-line: transparent;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .dash-switches .sn-card {
+  min-height: 66px;
+  padding: 4px 2px;
+}
+/* Not connected: the connection is the one solid thing of the sidebar, in ink. */
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .sn-conn:not([data-phase="on"]) {
+  border-color: transparent;
+  background: #0a1020;
+  color: #ffffff;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .sn-conn:not([data-phase="on"]) :is(.sn-conn-state, .sn-conn-act) {
+  color: #ffffff;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .dash {
+  --dash-line: var(--hairline);
+  --dash-glow: #ffffff;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .dash-card {
+  padding-inline: 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: none;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .dash-body {
+  column-gap: 36px;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .dash-rows {
+  margin-inline: 0;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .dash-pair {
+  column-gap: 36px;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .ai {
+  --ai-line: transparent;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) :is(.dash-search, .dash-copy, .dash-key, .ai-again, .ai-paste pre) {
+  border-color: var(--bar);
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .ai-paste {
+  padding-inline: 0;
+  border-top-color: var(--hairline);
+  border-radius: 0;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .ux-listbox {
+  border-color: var(--bar);
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .pd {
+  overflow: visible;
+  border-radius: 0;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .pd-map {
+  overflow: hidden;
+  border-radius: 20px;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .pd-body {
+  padding-inline: 2px;
+}
+html[data-shell="side"][data-surface="soft"]:not([data-theme="midnight"], [data-bg]) .ux-bubble:not(.is-mine) {
+  border-color: var(--bar);
+}
+
+/* A field and a button keep their line. */
+html[data-shell="side"][data-theme="midnight"] :is(.dash-search, .dash-copy, .dash-key, .ai-again, .ai-paste pre) {
+  border-color: var(--bar);
 }
 
 /* Every look: the detail sheet and menus are cards too. */

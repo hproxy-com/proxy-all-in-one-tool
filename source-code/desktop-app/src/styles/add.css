@@ -1,0 +1,1353 @@
+/* Adding proxies, one or ten thousand (components/connect/AddScreen.tsx): the Checker's big box (pages.css, "G") with
+   its one wide button, on the Dashboard and on the Proxies page. The box keeps its size from the first press to the
+   last answer; only what is in it changes. How it narrows: at the end. */
+
+/* ---------- Where it stands ---------- */
+.ad {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dash[data-adding] {
+  min-height: 100%;
+}
+.dash[data-adding="across"] > .ad {
+  min-height: 420px;
+}
+.ux-proxiespage .ad {
+  min-height: max(440px, calc(100vh - 150px));
+}
+/* The page's own two buttons step aside: the big one does both. */
+.ux-proxiespage:has(.ad) .px-acts {
+  display: none;
+}
+.ux-listbox.ckr-two.ad-box {
+  flex: 1 1 0;
+  min-height: 250px;
+  max-height: 760px;
+}
+
+/* ---------- The Dashboard's top meanwhile ----------
+   What is going on in large words; the world fills with the countries your proxies come out in. */
+html[data-shell="side"] .dv-hero-map.ad-top {
+  min-height: clamp(168px, 27vh, 300px);
+}
+/* The inhabited world, large: the far north and south run out of the picture. */
+html[data-shell="side"] .dv-hero-map.ad-top .ux-map {
+  top: -20%;
+  bottom: auto;
+  left: 36%;
+  width: 66%;
+  height: 152%;
+}
+html[data-shell="side"] .dv-hero-map.ad-top .dash-hero-art {
+  --fade: linear-gradient(90deg, transparent 34%, #000 50%);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+.ad-top .dash-hero-text {
+  position: relative;
+  z-index: 2;
+}
+html[data-shell="side"] .ad-top .dash-where {
+  font-size: clamp(30px, 4.6cqi, 56px);
+  animation: none;
+}
+.ad-top .dv-line {
+  min-height: 22px;
+  margin-top: 10px;
+  font-size: 16px;
+}
+
+/* ---------- Beside the box ---------- */
+.ad-side > ul {
+  overflow: hidden;
+}
+.ad-side > ul:not(.ad-places, .ad-why) > li {
+  padding: 9px 0;
+  animation: ckr-said 260ms ease-out both;
+}
+.ad-count {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0 0 2px;
+  font-size: clamp(34px, 3.6cqi, 46px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ad-count small {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--ink-mute);
+}
+.ckr-get .ad-left {
+  margin: 5px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.ad-one .num {
+  overflow-wrap: anywhere;
+}
+.ckr-get > .ad-one > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.ad-one small {
+  flex: 1 1 100%;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.ad-one li[data-tone="ok"] {
+  color: var(--ok);
+}
+.ad-one li[data-tone="warn"] {
+  color: var(--warn);
+}
+.ad-one li[data-tone="danger"] {
+  color: var(--danger-ink);
+}
+
+/* ---------- The one button ----------
+   It always does the next thing; its words come up as the step changes, and while the first answers are awaited it
+   fills with the test. */
+.ckr-btn.ckr-wide.ad-go {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+  height: clamp(58px, 8.6vh, 74px);
+  font-size: clamp(18px, 1.6cqi, 21px);
+}
+.ad-go > span {
+  position: relative;
+  animation: ad-next 340ms cubic-bezier(0.2, 0.9, 0.1, 1);
+}
+@keyframes ad-next {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+.ad-go > small {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.ad-go .fi {
+  font-size: 17px;
+  border-radius: 2px;
+}
+.ckr-btn.ad-go[aria-disabled="true"],
+.ckr-btn.ad-go[aria-disabled="true"]:hover {
+  background: #16213b;
+  color: #ffffff;
+  cursor: default;
+}
+.ad-go .fill {
+  position: absolute;
+  inset: 0;
+  background: var(--digi);
+  transform-origin: left center;
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ad-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+  min-height: 22px;
+  margin: 14px 2px 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.ad-under > span + .px-word {
+  margin-left: -14px;
+}
+.ad-gone {
+  display: inline-flex;
+  gap: 8px;
+}
+.ad-note {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--warn);
+}
+
+/* ---------- The test, answer by answer ---------- */
+.ad-rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px 12px;
+}
+/* A new answer comes in from above, at full strength: many come in a second, and a fading row cannot be read. */
+.ad-row {
+  animation: ad-row-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  display: grid;
+  flex: none;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 0 14px;
+}
+@keyframes ad-row-in {
+  from {
+    transform: translateY(-14px);
+  }
+}
+.ad-row .lead {
+  display: flex;
+  justify-content: center;
+  font-size: 18px;
+}
+.ad-row .lead svg {
+  width: 16px;
+  height: 16px;
+}
+.ad-row .lead .fi {
+  border-radius: 2px;
+}
+.ad-row .words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ad-row b,
+.ad-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-row b {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.ad-row small {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.ad-row[data-state="bad"] :is(small, .lead) {
+  color: var(--danger-ink);
+}
+.ad-row[data-state="ok"] .lead {
+  color: var(--ok);
+}
+.ad-row .speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+/* Where they come out: the country, how many, and a bar as long as its share of the first one's. Countries change
+   places as the answers come, so none of them fades in anew each time. */
+.ckr-get > .ad-places > li {
+  animation: none;
+}
+.ad-places > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.ckr-get > .ad-places > li {
+  padding: 9px 0 13px;
+  border-top: 0;
+  color: var(--ink);
+}
+.ad-places .fi {
+  border-radius: 2px;
+}
+.ad-places span:not(.fi) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-places em {
+  font-style: normal;
+  font-weight: 750;
+}
+.ad-places i:last-child {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--digi);
+  transform-origin: left center;
+  transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ckr-get > .ad-places > li.more {
+  display: block;
+  padding: 4px 0;
+  color: var(--ink-mute);
+}
+.ad-soon {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+.ckr-get > .ad-why {
+  margin-top: auto;
+}
+.ckr-get > .ad-why > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 0;
+  border-top: 0;
+  font-size: 14.5px;
+  color: var(--danger-ink);
+}
+.ad-why em {
+  font-style: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ad-go > span,
+  .ad-row,
+  .ad-side > ul > li {
+    animation: none;
+  }
+}
+
+/* ---------- Add proxies, over the Dashboard's list ---------- */
+.dash-add {
+  align-self: center;
+  height: 38px;
+  margin: -6px 0 -6px auto;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.dash-add:hover {
+  background: var(--digi-hover);
+}
+
+/* ---------- Less room ---------- */
+/* Beside the cards (look F) the box is a column: what is in it under it, and what happens left to the words above. */
+.dash[data-adding="beside"] .ad {
+  container: page / inline-size;
+}
+.dash[data-adding="beside"] .ad-box .ckr-in {
+  flex: 1 1 0;
+  min-height: 120px;
+}
+/* A low window: three lines beside the box, and why the others fail waits for the list. */
+@media (max-height: 700px) {
+  .dash[data-adding="across"] > .ad {
+    min-height: 340px;
+  }
+  html[data-shell="side"] .dv-hero-map.ad-top {
+    min-height: 132px;
+  }
+  .ckr-get > .ad-why,
+  .ad-side > ul:not(.ad-places, .ad-why) > li:nth-child(n + 4) {
+    display: none;
+  }
+}
+/* One under the other: the box, what is in it, the button, all in sight on a phone-sized window. */
+@container page (max-width: 679px) {
+  .dash[data-adding] {
+    min-height: 0;
+  }
+  .dash[data-adding="across"] > .ad,
+  .ux-proxiespage .ad {
+    min-height: 0;
+  }
+  .dash[data-adding="across"] .ux-listbox.ad-box,
+  .ux-proxiespage .ux-listbox.ckr-two.ad-box {
+    flex: none;
+    max-height: none;
+  }
+  .ad-box .ckr-in {
+    flex: none;
+    height: clamp(210px, 33vh, 300px);
+    min-height: 0;
+  }
+  .ad[data-step="found"] .ckr-in {
+    height: clamp(150px, 24vh, 240px);
+  }
+  .ad[data-step="test"] .ckr-in {
+    height: clamp(140px, 21vh, 250px);
+  }
+  .ad-rows {
+    padding: 6px 4px;
+  }
+  .ckr-get.ad-side {
+    gap: 8px;
+    padding: 14px 24px 16px;
+  }
+  /* What happens is said by the words above and the button below. */
+  .ad[data-step="empty"] .ad-side > :is(b, ul) {
+    display: none;
+  }
+  .ad-side > ul[data-facts] {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 2px 18px;
+  }
+  .ad-side > ul[data-facts] > li {
+    padding: 2px 0;
+    border: 0;
+  }
+  .ckr-get > .ad-places {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 22px;
+  }
+  .ckr-get > .ad-places > li:nth-child(n + 5) {
+    display: none;
+  }
+  .ckr-get > .ad-why {
+    margin-top: 0;
+  }
+  .ckr-get > .ad-why > li {
+    padding-top: 2px;
+  }
+  html[data-shell="side"] .dv-hero-map.ad-top {
+    min-height: 178px;
+    gap: 40px;
+  }
+  html[data-shell="side"] .dv-hero-map.ad-top .ux-map {
+    top: -6%;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+  html[data-shell="side"] .dv-hero-map.ad-top .dash-hero-art {
+    --fade: linear-gradient(#000 36%, transparent 58%), radial-gradient(250px 70px at 0 14%, transparent 62%, #000 100%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+}
+/* The button's words over where it goes. */
+@container page (max-width: 479px) {
+  .ckr-btn.ckr-wide.ad-go {
+    flex-direction: column;
+    gap: 3px;
+    height: 70px;
+  }
+  .ad-go > small {
+    font-size: 14.5px;
+  }
+}
+
+/* ---------- The blue screen (AddHero.tsx, look H of a first start) ----------
+   The website's own hero: our blue from edge to edge, the world on it, one sentence in large type, one white button
+   that always does the next thing, and beside it the real thing in white: the list, or the newest answers. */
+.dash[data-adding="hero"] {
+  min-height: 100%;
+}
+.hero {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 28px clamp(28px, 4cqi, 56px);
+  min-height: max(440px, calc(100vh - 92px));
+  padding: clamp(30px, 6vh, 72px) clamp(28px, 5cqi, 68px) clamp(20px, 3vh, 30px);
+  overflow: hidden;
+  border-radius: 24px;
+  background: radial-gradient(130% 120% at 16% 26%, #2a6dff 0%, #0158ff 36%, #0146cc 72%, #013599 100%);
+  color: #ffffff;
+}
+.hero[data-dragging] {
+  box-shadow: inset 0 0 0 4px #ffffff;
+}
+/* The world on the right, its land a lighter blue of the same hue, the countries of your proxies white as their
+   first answers come. Faded where the words stand. */
+.hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 18%, #000 52%);
+  mask-image: linear-gradient(90deg, transparent 18%, #000 52%);
+}
+.hero .ux-map {
+  --ink: #ffffff;
+  --card: #0158ff;
+  --digi: #ffffff;
+  position: absolute;
+  top: 4%;
+  right: -4%;
+  width: 74%;
+  height: 92%;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: auto;
+}
+.hero-body {
+  position: relative;
+  z-index: 1;
+  grid-column: 1;
+  min-width: 0;
+}
+/* With nothing beside it, the words take the width they need: the title stays on one line. */
+.hero:not(:has(.hero-card)) .hero-body {
+  grid-column: 1 / -1;
+}
+.hero-title {
+  margin: 0;
+  font-size: clamp(42px, 5.6cqi, 76px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.hero-sub {
+  min-height: 1.5em;
+  max-width: 36ch;
+  margin: 18px 0 34px;
+  font-size: clamp(17px, 1.55cqi, 20px);
+  font-weight: 600;
+  line-height: 1.5;
+  color: #dce7ff;
+}
+.hero-said {
+  display: block;
+  animation: ckr-asked 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.hero-said b {
+  color: #ffffff;
+  font-weight: 800;
+}
+.hero-one {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: #ffffff;
+  font-weight: 750;
+}
+.hero-one[data-tone="danger"] {
+  color: #ffd1d1;
+}
+.hero-one small {
+  font-size: 0.9em;
+  font-weight: 600;
+  color: #dce7ff;
+}
+.hero-one .fi {
+  border-radius: 2px;
+}
+.hero-note {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffe08a;
+}
+/* The one button: white, our blue words, as wide as its longest step, the place it goes beside the words. */
+.hero-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: min(100%, 400px);
+  height: 76px;
+  padding: 0 40px;
+  border: 0;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0158ff;
+  font: inherit;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    transform 140ms ease;
+}
+.hero-go:hover:not([aria-disabled="true"]) {
+  color: #0146cc;
+}
+.hero-go:active:not([aria-disabled="true"]) {
+  transform: translateY(1px);
+}
+.hero-go:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+}
+.hero-go[aria-disabled="true"] {
+  cursor: default;
+}
+.hero-go > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+  animation: ad-next 340ms cubic-bezier(0.2, 0.9, 0.1, 1);
+}
+.hero-go > small {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #0a1020;
+}
+/* Where it goes under the words, once both no longer fit side by side. */
+@container page (max-width: 1239px) {
+  .hero-go:has(> small) {
+    flex-direction: column;
+    gap: 3px;
+    height: 84px;
+    padding: 0 28px;
+  }
+}
+.hero-go .fi {
+  font-size: 18px;
+  border-radius: 2px;
+}
+.hero-go .ux-spin {
+  border-color: #0158ff;
+  border-right-color: transparent;
+}
+.hero-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 26px;
+  min-height: 24px;
+  margin: 22px 0 0;
+}
+.hero-under button,
+.hero-foot button,
+.hero-gone button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffffff;
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: #7fa6ff;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+  cursor: pointer;
+  transition: text-decoration-color 140ms ease;
+}
+.hero-under button:hover,
+.hero-foot button:hover,
+.hero-gone button:hover {
+  text-decoration-color: #ffffff;
+}
+.hero-gone {
+  display: inline-flex;
+  gap: 12px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #dce7ff;
+}
+.hero-foot {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #dce7ff;
+}
+.hero-drop {
+  position: absolute;
+  right: 28px;
+  bottom: 24px;
+  z-index: 1;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+/* Beside the words, the real thing on white. */
+.hero-card {
+  position: relative;
+  z-index: 1;
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 24px;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #0a1020;
+  box-shadow: 0 34px 60px -28px #011c55;
+  list-style: none;
+}
+.hero-lines {
+  padding: 14px 24px 16px;
+}
+.hero-lines ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hero-lines li {
+  overflow: hidden;
+  padding: 9px 0;
+  border-bottom: 1px solid #e6ebf4;
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hero-lines p {
+  margin: 12px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #4a5878;
+}
+.hero-answers > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  border-bottom: 1px solid #e6ebf4;
+  animation: ad-row-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.hero-answers > li:last-child {
+  border-bottom: 0;
+}
+.hero-answers .lead {
+  display: flex;
+  justify-content: center;
+  font-size: 18px;
+  color: #0158ff;
+}
+.hero-answers .lead svg {
+  width: 16px;
+  height: 16px;
+}
+.hero-answers .lead .fi {
+  border-radius: 2px;
+}
+.hero-answers b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hero-answers .end {
+  font-size: 15px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.hero-answers [data-state="bad"] :is(.end, .lead) {
+  color: #c62828;
+}
+.hero-answers .ux-spin {
+  border-color: #0158ff;
+  border-right-color: transparent;
+}
+.hero-type {
+  height: clamp(220px, 46vh, 380px);
+  padding: 0;
+}
+.hero-type .ux-textarea {
+  padding: 20px 22px;
+  background: #ffffff;
+  color: #0a1020;
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-size: 15px;
+}
+.hero-type .ux-textarea::placeholder {
+  color: #6d7a96;
+}
+.hero-type .ux-textarea:focus {
+  box-shadow: inset 0 0 0 2px #0158ff;
+}
+/* How far the test is, along the foot of the blue. */
+.hero-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  height: 5px;
+  background: #ffffff;
+  transform-origin: left center;
+  transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.hero-progress[data-done] {
+  visibility: hidden;
+}
+.ux-proxiespage .hero {
+  min-height: max(440px, calc(100vh - 150px));
+}
+.ux-proxiespage:has(.hero) .px-acts {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-go > span,
+  .hero-said,
+  .hero-answers > li {
+    animation: none;
+  }
+}
+/* One under the other: the words, the button, then the real thing. */
+@container page (max-width: 859px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    align-content: start;
+    gap: 26px;
+  }
+  .hero-card {
+    grid-column: 1;
+  }
+  /* The world in the lower half, fading upward: the words stay clear of its countries. */
+  .hero-art {
+    -webkit-mask-image: linear-gradient(0deg, #000 0%, transparent 78%);
+    mask-image: linear-gradient(0deg, #000 0%, transparent 78%);
+  }
+  .hero .ux-map {
+    top: auto;
+    right: -12%;
+    bottom: -2%;
+    width: 112%;
+    height: 50%;
+  }
+  .hero-answers > li:nth-child(n + 5),
+  .hero-lines li:nth-child(n + 5) {
+    display: none;
+  }
+}
+@container page (max-width: 479px) {
+  .hero {
+    padding: 28px 20px 22px;
+    border-radius: 20px;
+  }
+  .hero-go {
+    width: 100%;
+    min-width: 0;
+    height: 70px;
+    padding: 0 18px;
+    font-size: 19px;
+  }
+  .hero-go:has(> small) {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .hero-go > small {
+    font-size: 15px;
+  }
+  /* A failing row says so with its red cross: its words make room for the address. */
+  .hero-answers [data-state="bad"] .end {
+    display: none;
+  }
+  .hero-card {
+    padding: 6px 16px;
+  }
+  .hero-answers > li {
+    gap: 10px;
+  }
+}
+
+/* ---------- Look I of a first start: G in our blue, with a few words ---------- */
+html[data-vs-pick-first="I"] .dash-hero.ad-top[data-phase="off"] {
+  background: radial-gradient(120% 140% at 12% 20%, #2a6dff 0%, #0158ff 45%, #0146cc 100%);
+}
+html[data-vs-pick-first="I"] .dash-hero.ad-top[data-phase="off"] .ux-map {
+  --card: #0158ff;
+}
+html[data-vs-pick-first="I"] .ad-top[data-empty] :is(.dv-line, .dash-state) {
+  display: none;
+}
+.ckr-two .ckr-hint.ad-clean {
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.ckr-hint.ad-clean svg {
+  width: 44px;
+  height: 44px;
+  color: var(--accent-ink);
+}
+.ckr-two .ckr-hint.ad-clean b {
+  font-size: clamp(24px, 2.8cqi, 34px);
+}
+
+/* ---------- J: the blue step over the Dashboard it unlocks (DashDesign.tsx, "veil") ----------
+   Behind it the Dashboard, blurred and darker, untouchable: an example one before the first proxy, your own after.
+   In front, H's blue as a card in the middle. Once the step is done the Dashboard sharpens in its place. The blur is a
+   filter on the picture behind; the card itself is solid. */
+.dash[data-adding="veil"] {
+  position: relative;
+  min-height: 100%;
+  overflow: hidden;
+  padding: 0;
+  max-width: none;
+}
+.veil-behind {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  filter: blur(9px) brightness(0.72);
+  transform: scale(1.03);
+}
+html:not([data-theme="midnight"]) .veil-behind {
+  filter: blur(9px) brightness(0.96);
+}
+/* A page of its own, at the size the window had when it last stood still (DashDesign.tsx, Still). */
+.veil-still {
+  container: page / inline-size;
+  overflow: hidden;
+}
+.veil-still > .dash {
+  min-height: 100%;
+}
+.veil-front {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 100%;
+  padding: clamp(18px, 4vh, 44px) clamp(16px, 3cqi, 40px);
+}
+.hero[data-veil] {
+  flex: none;
+  width: min(100%, 1000px);
+  min-height: min(540px, calc(100vh - 120px));
+  box-shadow: 0 50px 90px -34px #000000;
+}
+.hero[data-veil]:not(:has(.hero-card)) {
+  width: min(100%, 760px);
+}
+.ux-proxiespage .hero[data-veil] {
+  min-height: 0;
+}
+
+/* ---------- K: one sentence and one button, then adding in the list (since 2026-12-22) ----------
+   FirstStep.tsx: our blue as a card in the middle of the blurred Dashboard (DashDesign.tsx, "veil"), the world in it,
+   one sentence, one white button. AddInList.tsx: on the Proxies page above the rows, one box to paste into and one
+   button; while the list is tested, how far it is along a bar, and the rows say "Checking…" beside a turning ring.
+   No underlined words: every press is a button, as in any program. */
+.first-step {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 30px;
+  width: min(100%, 720px);
+  min-height: min(380px, calc(100vh - 140px));
+  padding: clamp(32px, 6vh, 60px) clamp(28px, 5cqi, 60px);
+  overflow: hidden;
+  border-radius: 24px;
+  background: radial-gradient(130% 120% at 16% 26%, #2a6dff 0%, #0158ff 36%, #0146cc 72%, #013599 100%);
+  color: #ffffff;
+  box-shadow: 0 50px 90px -34px #000000;
+}
+.first-step-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 70%);
+  mask-image: linear-gradient(90deg, transparent 30%, #000 70%);
+}
+.first-step .ux-map {
+  --ink: #ffffff;
+  --card: #0158ff;
+  --digi: #ffffff;
+  position: absolute;
+  top: 8%;
+  right: -8%;
+  width: 80%;
+  height: 86%;
+  max-height: none;
+  margin: 0;
+}
+.first-step h1 {
+  position: relative;
+  max-width: 11ch;
+  margin: 0;
+  font-size: clamp(40px, 5.4cqi, 64px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+.first-step-go {
+  position: relative;
+  min-width: min(100%, 340px);
+  height: 72px;
+  padding: 0 36px;
+  border: 0;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0158ff;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+/* The hover changes the words' colour, never a pale tint of the white (nothing see-through). */
+.first-step-go:hover {
+  color: #0146cc;
+}
+.first-step-go:active {
+  transform: translateY(1px);
+}
+.first-step-go:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+@container page (max-width: 479px) {
+  .first-step {
+    gap: 24px;
+    min-height: 0;
+  }
+  .first-step-go {
+    width: 100%;
+    height: 64px;
+  }
+}
+
+/* The box above the list (AddInList.tsx). */
+.kin {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 0 18px;
+}
+.kin-field {
+  position: relative;
+  height: clamp(150px, 24vh, 240px);
+  border: 1px solid var(--bar);
+  border-radius: 16px;
+  background: var(--field);
+  transition: border-color 160ms ease;
+}
+.kin[data-first] .kin-field {
+  height: clamp(220px, 40vh, 420px);
+}
+.kin[data-step="box"] .kin-field {
+  height: clamp(200px, 34vh, 380px);
+}
+.kin-field:focus-within,
+.kin[data-dragging] .kin-field {
+  border-color: var(--digi);
+}
+.kin-field .ux-textarea {
+  padding: 18px 20px;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.kin-field .ux-textarea::placeholder {
+  color: var(--ink-soft);
+  font-size: 16px;
+  font-weight: 600;
+}
+.kin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.kin-go {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: min(100%, 260px);
+  min-height: 54px;
+  padding: 6px 28px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.kin-go:hover:not(:disabled) {
+  background: var(--digi-hover);
+}
+.kin-go:disabled {
+  background: var(--raised);
+  color: var(--ink-soft);
+  cursor: default;
+}
+.kin-go small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #dbe6ff;
+}
+.kin-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--bar);
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.kin-quiet:hover {
+  border-color: var(--ink-soft);
+}
+.kin-quiet svg {
+  width: 17px;
+  height: 17px;
+}
+.kin-close {
+  margin-left: auto;
+}
+.kin-facts,
+.kin-said {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.kin-said {
+  margin: 0;
+}
+.kin-said b {
+  color: var(--ink);
+}
+.kin-unread > p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--warn);
+}
+.kin-unread > p svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.kin-unread > ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 27px;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.kin-unread code {
+  color: var(--ink);
+}
+/* While the list is tested, and after. */
+.kin[data-step="test"] {
+  position: relative;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+}
+.kin-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  padding: 20px 22px;
+}
+.kin-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.kin-words b {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.kin-words span {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.kin-do {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kin-do .kin-go {
+  min-width: 0;
+}
+/* While the box is open, the page's own Paste and Add would only say the same again. */
+.ux-proxiespage:has(.kin:not([data-step="test"])) .px-acts {
+  display: none;
+}
+.kin-bar {
+  display: block;
+  height: 4px;
+  background: var(--digi);
+  transform-origin: left center;
+  transition: transform 300ms ease;
+}
+.kin-bar[data-done] {
+  background: var(--ok);
+}
+@container page (max-width: 559px) {
+  .kin-go {
+    width: 100%;
+  }
+  .kin-close {
+    margin-left: 0;
+  }
+  .kin-do {
+    width: 100%;
+  }
+  .kin-do .kin-go {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
+/* L (2026-12-26): one line under the title, a proxy as it looks, and beside the white button a white hairline one. */
+.first-step[data-rich] {
+  gap: 22px;
+}
+.first-step-says {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 46ch;
+}
+.first-step-says p {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #dbe6ff;
+}
+.first-step-says code {
+  padding: 8px 12px;
+  border: 1px solid #7fa6ff;
+  border-radius: 10px;
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+}
+.first-step-do {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  /* The whole width of the card: a wrapping row sized by its content puts the second button under the first. */
+  width: 100%;
+}
+.first-step-more {
+  height: 72px;
+  padding: 0 28px;
+  border: 1px solid #ffffff;
+  border-radius: 16px;
+  background: none;
+  color: #ffffff;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 750;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.first-step-more:hover {
+  background: #ffffff;
+  color: #0158ff;
+}
+@container page (max-width: 479px) {
+  .first-step-do {
+    width: 100%;
+  }
+  .first-step-more {
+    width: 100%;
+    height: 56px;
+  }
+}
+
+/* L as picked (2026-12-29, one line since 2026-12-30): the title alone on one line, the button to the Proxies list.
+   Since 2026-12-31 the title and the buttons stand in the card's middle with room around them. */
+.first-step[data-rich] {
+  align-items: center;
+  gap: clamp(28px, 4.5vh, 44px);
+  padding: clamp(44px, 8vh, 76px) clamp(32px, 6cqi, 72px);
+  text-align: center;
+}
+.first-step[data-rich] h1 {
+  max-width: none;
+  font-size: clamp(24px, 2.9cqi, 42px);
+  white-space: nowrap;
+}
+.first-step[data-rich] .first-step-do {
+  justify-content: center;
+  gap: 14px;
+}

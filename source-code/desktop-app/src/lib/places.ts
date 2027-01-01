@@ -52,7 +52,13 @@ export type ProxyView = {
   /** The last day it works, `YYYY-MM-DD` (expiryOf says how that stands). */
   expires?: string;
   note?: string;
+  /** The bytes that went through it, up and down, since it was saved (the Proxies page's column "Data used"); absent
+      while nothing went through. The app counts them from the relay while connected (src-tauri/src/connect.rs). */
+  usage?: Usage;
 };
+
+/** Bytes up and down. */
+export type Usage = { up: number; down: number };
 
 /** How a group moves through its members. */
 export type Rule = "on_failure" | "every_minutes" | "every_connection" | "every_n" | "random";
@@ -75,6 +81,8 @@ export type GroupView = {
   /** The last day its lines work, `YYYY-MM-DD`. */
   expires?: string;
   note?: string;
+  /** What went through it, every member together; as on a proxy. */
+  usage?: Usage;
 };
 
 /** What a person says about a proxy or a group: a field left out stays as it
@@ -84,13 +92,18 @@ export type Details = { name?: string; expires?: string; note?: string };
 /** One member of a group, by its place in it (from 0). */
 export type MemberView = { index: number; address: string; user?: string; about?: Targeting };
 
-/** What the switch connects to. */
-export type Place =
-  | { kind: "proxy"; id: string }
-  | { kind: "group"; id: string }
-  | { kind: "free"; country: string; socks5: boolean; exit?: string; exitCountry?: string };
+/** What the switch connects to: one of your proxies or one of your groups. */
+export type Place = { kind: "proxy"; id: string } | { kind: "group"; id: string };
 
-export type FreePlace = Extract<Place, { kind: "free" }>;
+/** A place as it arrives from the app's library or the window's storage: a proxy or a group
+    with an id, or nothing. A free place saved before 2026-11-30 (or any kind this version does
+    not know) reads as nothing, so the switch falls back to yours. */
+export function knownPlace(v: unknown): Place | null {
+  if (!v || typeof v !== "object") return null;
+  const p = v as { kind?: unknown; id?: unknown };
+  if ((p.kind === "proxy" || p.kind === "group") && typeof p.id === "string" && p.id) return { kind: p.kind, id: p.id };
+  return null;
+}
 
 /** Everything the person keeps. */
 export type LibraryView = { proxies: ProxyView[]; groups: GroupView[]; picked?: Place | null };
@@ -167,20 +180,17 @@ export function expiryOf(expires: string | undefined, today = todayHere()): Expi
 }
 
 /** Which Proxies tab lists a place. */
-export const tabOf = (p: Place | null | undefined): "proxies" | "groups" | "free" =>
-  p?.kind === "group" ? "groups" : p?.kind === "free" ? "free" : "proxies";
+export const tabOf = (p: Place | null | undefined): "proxies" | "groups" => (p?.kind === "group" ? "groups" : "proxies");
 
-/** Whether two places are the same place. A free proxy picked from a list is
-    the same place under any country; the pool's own pick is its country. */
+/** Whether two places are the same place. */
 export function samePlace(a: Place | null | undefined, b: Place | null | undefined): boolean {
-  if (!a || !b || a.kind !== b.kind) return false;
-  if (a.kind === "proxy" && b.kind === "proxy") return a.id === b.id;
-  if (a.kind === "group" && b.kind === "group") return a.id === b.id;
-  if (a.kind === "free" && b.kind === "free") {
-    if (a.socks5 !== b.socks5 || (a.exit ?? "") !== (b.exit ?? "")) return false;
-    return a.exit ? true : a.country === b.country;
-  }
-  return false;
+  return !!a && !!b && a.kind === b.kind && a.id === b.id;
+}
+
+/** The name a new group is offered (2026-12-31): "Group 3" for someone with two groups, the next number no group has. */
+export function nextGroupName(groups: GroupView[]): string {
+  const taken = new Set(groups.map((g) => g.name.trim().toLowerCase()));
+  for (let i = groups.length + 1; ; i++) if (!taken.has(`group ${i}`)) return `Group ${i}`;
 }
 
 /** `base`, or `base 2`, `base 3` … when a group already has that name. */
@@ -210,12 +220,11 @@ export function quickPlaces(proxies: ProxyView[], groups: GroupView[], max: numb
   return [...used.map((u) => u.place), ...fresh].slice(0, Math.max(0, max));
 }
 
-/** A place Change offers: one of yours, or the free proxy in use. */
-export type ChangePlace = QuickPlace | { kind: "free"; place: FreePlace };
+/** A place Change offers: one of your proxies or groups. */
+export type ChangePlace = QuickPlace;
 
 /** The place a row stands for. */
-export const placeOfChange = (c: ChangePlace): Place =>
-  c.kind === "proxy" ? { kind: "proxy", id: c.proxy.id } : c.kind === "group" ? { kind: "group", id: c.group.id } : c.place;
+export const placeOfChange = (c: ChangePlace): Place => (c.kind === "proxy" ? { kind: "proxy", id: c.proxy.id } : { kind: "group", id: c.group.id });
 
 const answered = (p: ProxyView) => p.last?.ok === true;
 const fastestFirst = (a: ProxyView, b: ProxyView) => (a.last?.latencyMs ?? Infinity) - (b.last?.latencyMs ?? Infinity);
@@ -238,8 +247,6 @@ export function changePlaces(
   } else if (current?.kind === "group") {
     const group = groups.find((g) => g.id === current.id);
     if (group) first.push({ kind: "group", group });
-  } else if (current?.kind === "free") {
-    first.push({ kind: "free", place: current });
   }
   const working = proxies.filter(answered);
   const fast: ChangePlace[] = [...working].sort(fastestFirst).map((proxy) => ({ kind: "proxy", proxy }));
@@ -265,18 +272,27 @@ export function nextWorking(proxies: ProxyView[], failed: Place | null): Place |
   return next ? { kind: "proxy", id: next.id } : null;
 }
 
-/** What the switch connects to when the pick is no help (none, a free one, or one that is gone):
-    the place used last, else the proxy or group added last (since 2026-10-18). Never a free
-    proxy: with none of yours it asks you to add them. The app's library
-    says the same for the tray (proxy-engine/hproxy-places, `switch_place`). */
-export function firstPlace(proxies: ProxyView[], groups: GroupView[]): Place | null {
+/** What the switch connects to when the pick is no help (none, or one that is gone): the place
+    used last, else the proxy or group added last (since 2026-10-18); of a list added at once the
+    fastest that works, so a first press never goes to one known not to (since 2026-12-20). With
+    none of yours it asks you to add them. The app's library says the same for the tray
+    (proxy-engine/hproxy-places, `switch_place`). */
+export function firstPlace(proxies: ProxyView[], every: GroupView[]): Place | null {
+  // A group with no proxies yet has nothing to connect through (2026-12-27).
+  const groups = every.filter((g) => g.size > 0);
   type At = { at: number; place: Place };
   // The newest; on a tie the first in the list, which is the newer (lists keep the newest on top).
   const newest = (items: At[]) => items.reduce<At | null>((best, x) => (best && best.at >= x.at ? best : x), null)?.place ?? null;
   const proxy = (p: ProxyView, at: number): At => ({ at, place: { kind: "proxy", id: p.id } });
   const group = (g: GroupView, at: number): At => ({ at, place: { kind: "group", id: g.id } });
   const used = [...proxies.filter((p) => p.uses > 0).map((p) => proxy(p, p.lastUsedAt)), ...groups.filter((g) => g.uses > 0).map((g) => group(g, g.lastUsedAt))];
-  return newest(used) ?? newest([...proxies.map((p) => proxy(p, p.addedAt)), ...groups.map((g) => group(g, g.addedAt))]);
+  const last = newest(used);
+  if (last) return last;
+  const added = newest([...proxies.map((p) => proxy(p, p.addedAt)), ...groups.map((g) => group(g, g.addedAt))]);
+  if (added?.kind !== "proxy") return added;
+  const at = proxies.find((p) => p.id === added.id)?.addedAt;
+  const works = proxies.reduce<ProxyView | null>((best, p) => (p.addedAt === at && answered(p) && (!best || fastestFirst(p, best) < 0) ? p : best), null);
+  return works ? { kind: "proxy", id: works.id } : added;
 }
 
 /** Of proxies just saved (their ids in the order given), the one to connect: the first that

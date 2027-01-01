@@ -153,7 +153,10 @@ class HProxyVpnService : VpnService() {
                 }
             }
         }
-        return START_NOT_STICKY
+        // Sticky: a service Android kills in the background (memory, a battery saver) comes back with
+        // no intent, and the branch above connects what was used last. A Disconnect, a revoke or a plan
+        // that closes the VPN ends in close() -> stopSelfResult(), and a stopped service is never restarted.
+        return START_STICKY
     }
 
     /** Make the VPN match the plan. On the VPN's own thread. */

@@ -46,19 +46,21 @@ const OUT = join(EXT, "tokens.css");
    repository, then one folder up. */
 const CANDIDATES = [
   process.env.HPROXY_WEBSITE ? join(process.env.HPROXY_WEBSITE, "app", "globals.css") : null,
-  join(EXT, "..", "..", "Hproxy", "hproxy-website", "app", "globals.css"),
-  join(EXT, "..", "hproxy-website", "app", "globals.css"),
+  join(EXT, "..", "..", "Hproxy", "dashboard", "app", "globals.css"),
+  join(EXT, "..", "dashboard", "app", "globals.css"),
 ].filter(Boolean);
 const SOURCE = CANDIDATES.find((p) => existsSync(p)) ?? CANDIDATES[0];
 /* Written into tokens.css; the same on every machine, so moving folders
    never makes the file look stale. */
-const STAMP = "hproxy-website/app/globals.css";
+const STAMP = "dashboard/app/globals.css";
 
 /* The computer app, in this repository. */
 const APP = join(EXT, "..", "desktop-app", "src");
 const APP_GLOBALS = join(APP, "styles", "globals.css");
 const APP_MIX = join(APP, "styles", "connect-mix.css");
 const APP_MAP = join(APP, "components", "connect", "mix", "worldMap.ts");
+const APP_LOGO = join(APP, "components", "logo.generated.ts");
+const LOGO_NAMES = ["logo-1", "logo-2", "logo-3", "logo-word"];
 
 /* What the popup takes from the app's dark look. A list, because those blocks
    also carry see-through tokens the popup must never be able to name. */
@@ -154,6 +156,9 @@ function fromApp() {
   const mix = readFileSync(APP_MIX, "utf8");
   const map = readFileSync(APP_MAP, "utf8");
   const root = named(blockOf(globals, ":root", APP_GLOBALS));
+  /* The logo's own colours (logo.generated.ts, LOGO_LIGHT; the app's dark look sets the ones for a dark ground). */
+  const light = readFileSync(APP_LOGO, "utf8").match(/LOGO_LIGHT = \{ h: (\[[^\]]*\]), word: "(#[0-9a-f]{6})"/i);
+  if (!light) throw new Error(`no LOGO_LIGHT in ${APP_LOGO}`);
   const clean = named(blockOf(globals, 'html[data-surface="clean"] {', APP_GLOBALS));
   const midnight = named(blockOf(globals, '[data-theme="midnight"] {', APP_GLOBALS));
   const graphite = named(blockOf(globals, 'html[data-surface][data-theme="midnight"] {', APP_GLOBALS));
@@ -165,6 +170,8 @@ function fromApp() {
       ["--map-land", tone(map, "light", "base")],
       ["--map-lit", tone(map, "light", "near")],
     ],
+    logoLight: [...JSON.parse(light[1]), light[2]].map((hex, i) => [`--${LOGO_NAMES[i]}`, hex.toLowerCase()]),
+    logoDark: picked(LOGO_NAMES, graphite, midnight),
     dark: [
       ...picked(DARK, graphite, midnight),
       ["--map-land", tone(map, "dark", "base")],
@@ -220,6 +227,8 @@ function render(tokens, app) {
   ];
 
   push(lines, tokens);
+  lines.push("", "  /* The logo: the H's blue from its top left to its bottom right, the word in ink. */");
+  push(lines, app.logoLight);
   lines.push("", "  /* The computer app's, for what the website has no word for. */");
   push(lines, app.white);
   lines.push("", "  /* The flood, the switch and the map on it: the same in both looks. */");
@@ -245,6 +254,8 @@ function render(tokens, app) {
     "",
   );
   push(lines, app.dark);
+  lines.push("", "  /* The logo on a dark ground: the H one step brighter, the word white. */");
+  push(lines, app.logoDark);
   lines.push("}", "");
   return lines.join("\n");
 }

@@ -18,6 +18,7 @@
 //! nobody uses it the downloaded version installs itself. The Rust side puts the system proxy
 //! back on every exit, whichever way the app ends.
 
+mod account;
 mod channel;
 mod check;
 mod connect;
@@ -180,6 +181,9 @@ pub fn run() {
             // The places before anything that connects: the tray and a
             // connection read them (places.rs).
             app.manage(places::PlacesState::open(app.handle()));
+            // The hproxy.com account, kept beside the places (account.rs): Help's chat needs it.
+            let account = account::AccountState::open(&app.state::<places::PlacesState>());
+            app.manage(account);
             // Usage counts, beside the places and only after the person's yes (usage.rs):
             // this start, a crash of the engine, and the finished days sent once an hour.
             let usage_counts = usage::UsageState::open(app.state::<places::PlacesState>().dir());
@@ -252,6 +256,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             check::check_proxies,
             check::cancel_checks,
+            check::checker_judges,
             check::check_line,
             check::parse_line,
             files::import_proxy_file,
@@ -265,8 +270,11 @@ pub fn run() {
             places::places_describe,
             places::places_group_describe,
             places::places_forget,
+            places::places_forget_many,
             places::places_pick,
             places::places_group_save,
+            places::places_group_from,
+            places::places_group_add,
             places::places_group_forget,
             places::places_group_lines,
             places::places_group_members,
@@ -286,9 +294,6 @@ pub fn run() {
             connect::connect_set_routing,
             connect::connect_set_share,
             connect::system_proxy_current,
-            connect::free_countries,
-            connect::free_list,
-            connect::free_test,
             connect::leak_dns,
             timezone::timezone_set_matching,
             timezone::timezone_match_again,
@@ -309,6 +314,12 @@ pub fn run() {
             update::update_install_quietly,
             store::store_install,
             store::store_update_at_start,
+            account::account_status,
+            account::account_sign_in,
+            account::account_sign_in_cancel,
+            account::account_sign_out,
+            account::account_profiles_get,
+            account::account_profiles_put,
             support::chat_open,
             support::chat_send,
             support::chat_read,

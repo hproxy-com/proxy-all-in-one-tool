@@ -18,6 +18,7 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.mlkit.common.MlKit
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -196,6 +197,13 @@ class MainActivity : ComponentActivity() {
     /** Google's scanner: Play services shows its own camera screen and hands back only the code,
      *  so this app needs no camera permission. */
     private fun scan(got: (String) -> Unit) {
+        // ML Kit starts here, on the first Scan, never with the app: its start-up provider is removed in
+        // the manifest, because it reaches Google Play services, and a phone or a work profile without a
+        // Play sign-in must still connect. A second call finds it started.
+        try {
+            MlKit.initialize(applicationContext)
+        } catch (_: IllegalStateException) {
+        }
         val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         val scanner = GmsBarcodeScanning.getClient(this, options)
         scanner.startScan()

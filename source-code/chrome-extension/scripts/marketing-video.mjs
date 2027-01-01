@@ -1,6 +1,10 @@
 /* ============================================================
    marketing-video.mjs: a short film of the popup at work, for the website.
 
+   ⚠️ Cut for 1.0.x: its middle scene is the Free tab (countries, a free proxy), which left
+   the extension with 1.1.0. It no longer runs against this popup; the film is re-cut with a
+   list pasted into the popup before the website shows 1.1.0.
+
      node scripts/marketing-video.mjs [--frames <folder>]
 
    What it shows, as the popup does it: the H in the toolbar pressed, the popup opens; one of

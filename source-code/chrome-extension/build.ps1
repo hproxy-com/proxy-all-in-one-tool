@@ -10,6 +10,11 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+# The removal page (https://hproxy.com/extension/removed): until round 6 this script refused a store
+# zip while the page did not answer, so nobody who removed HProxy met a 404. The extension now
+# points Chrome at it only once it answers (background.js, pointRemovalPage), so the zip no longer
+# waits for the website's release.
+
 # Regenerate the design tokens from the website FIRST, then verify nothing in
 # the stylesheets went off-system. A zip must never be buildable with a stale
 # palette: that is exactly how the popup shipped three WCAG-failing status
@@ -40,8 +45,12 @@ $zip      = Join-Path $dist "hproxy-extension-v$version.zip"
 # review versions and their switcher are gone, as a live version picker is a
 # development affordance, not a feature.
 $include = @(
-  'manifest.json', 'background.js', 'tokens.css', 'popup.css', 'popup.js', 'theme.js', 'world.js', 'analyzer.js', 'line.js', 'motion.js', 'gateways.js', 'expiry.js', 'failure.js', 'sites.js', 'usage.js',
+  'manifest.json', 'background.js', 'tokens.css', 'controls.css', 'popup.css', 'popup.js', 'theme.js', 'world.js', 'map.js', 'places.js', 'analyzer.js', 'line.js', 'motion.js', 'gateways.js', 'expiry.js', 'failure.js', 'sites.js', 'routes.js', 'account.js', 'usage.js', 'crash.js',
   'popup.html',
+  # The welcome tab, opened once at install (background.js, onInstalled).
+  'welcome.html', 'welcome.css', 'welcome.js',
+  # "Your proxies", the computer app's My proxies in a tab (popup.js, openManager).
+  'proxies.html', 'proxies.css', 'proxies.js',
   'icons', 'fonts', 'flags/LICENSE'
 )
 

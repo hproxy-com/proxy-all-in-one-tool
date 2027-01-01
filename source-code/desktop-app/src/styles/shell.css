@@ -1,0 +1,1027 @@
+/* The computer app's frame: a sidebar that never moves (the H, Connect, what goes
+   through, six pages, live speed) and the pages beside it. No mode switch: Connect
+   takes every app, and each proxy shows its rank (Rank.tsx). For the design lab only.
+   A = "Readout" (a white rail, the exit as big type), B = "Route" (an ink rail, the
+   connection drawn as a route in the brand blue). Solid fills only, no pills, no tiles behind icons, even corners
+   (20 px objects, 10 px small parts, 12 px buttons), labels in small capitals after a
+   short brand rule, lists on hairlines. */
+
+.sh-app {
+  display: grid;
+  grid-template-rows: 36px 1fr;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  --sh-rail: #0a1020;
+  --sh-rail-line: #1c2640;
+  --sh-rail-raised: #172038;
+  --sh-rail-ink: #eef2fb;
+  --sh-rail-mute: #aab4cf;
+  --sh-band: #012368;
+  --sh-band-light: #01399f;
+}
+[data-theme="midnight"] .sh-app {
+  --sh-rail: #060a14;
+  --sh-rail-line: #18213a;
+  --sh-rail-raised: #121b31;
+  --sh-band: #011a4f;
+  --sh-band-light: #022e82;
+}
+
+/* The window's own strip: its name and the three window buttons, glyphs only. */
+.sh-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 14px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+  color: var(--ink-soft);
+  user-select: none;
+}
+.sh-title-buttons {
+  display: flex;
+}
+.sh-title-buttons span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 34px;
+  color: var(--ink-soft);
+}
+
+.sh-body {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  min-height: 0;
+}
+
+/* The small-capitals label with its brand rule, shared by the rail and the pages. */
+.sh-cap,
+.hm-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.sh-cap::before,
+.hm-cap::before {
+  content: "";
+  width: 12px;
+  height: 2px;
+  background: var(--digi);
+}
+
+/* ---------- The rail ---------- */
+.sh-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 18px 16px 16px;
+  background: var(--canvas);
+  border-right: 1px solid var(--hairline);
+}
+.sh-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding-left: 2px;
+}
+.sh-h {
+  width: 21px;
+  height: 26px;
+}
+.sh-word {
+  height: 17px;
+  width: auto;
+}
+
+.sh-connect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 46px;
+  margin-top: 24px;
+  border: 1px solid var(--digi);
+  border-radius: 12px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.sh-connect:hover {
+  background: var(--digi-hover);
+}
+.sh-connect[data-on] {
+  border-color: var(--bar);
+  background: var(--canvas);
+  color: var(--ink);
+}
+.sh-connect[data-on]:hover {
+  color: var(--danger-ink);
+}
+.sh-connect-ico {
+  width: 18px;
+  height: 18px;
+}
+.sh-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ok);
+}
+.sh-state-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ok);
+}
+
+.sh-nav {
+  display: flex;
+  flex-direction: column;
+  margin-top: 22px;
+  border-top: 1px solid var(--hairline);
+}
+.sh-nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 10px 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+  color: var(--ink-mute);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-nav button:hover {
+  color: var(--ink);
+}
+.sh-nav button[data-on] {
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+.sh-nav button[data-on]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--digi);
+}
+.sh-nav-ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.sh-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+.sh-foot div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sh-foot b {
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Direction B: the rail in ink, the same parts in light letters. */
+.sh-app[data-dir="b"] .sh-side {
+  background: var(--sh-rail);
+  border-right-color: var(--sh-rail);
+  color: var(--sh-rail-ink);
+}
+.sh-app[data-dir="b"] .sh-cap {
+  color: var(--sh-rail-mute);
+}
+.sh-app[data-dir="b"] .sh-connect[data-on] {
+  border-color: var(--sh-rail-line);
+  background: var(--sh-rail-raised);
+  color: var(--sh-rail-ink);
+}
+.sh-app[data-dir="b"] :is(.sh-nav, .sh-nav button, .sh-foot) {
+  border-color: var(--sh-rail-line);
+}
+.sh-app[data-dir="b"] .sh-nav button {
+  background: var(--sh-rail);
+  color: var(--sh-rail-mute);
+}
+.sh-app[data-dir="b"] .sh-nav button:hover,
+.sh-app[data-dir="b"] .sh-nav button[data-on] {
+  color: #ffffff;
+}
+.sh-app[data-dir="b"] .sh-nav button[data-on]::before {
+  background: var(--digi-light);
+}
+.sh-app[data-dir="b"] .sh-state {
+  color: #2bc48a;
+}
+.sh-app[data-dir="b"] .sh-state-mark {
+  background: #2bc48a;
+}
+
+/* What goes through right now, under Connect. */
+.sh-cover {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.sh-app[data-dir="b"] .sh-cover {
+  color: var(--sh-rail-mute);
+}
+/* The proxy in use under Connect: its name, then its rank. */
+.sh-through {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 8px 2px 0;
+}
+.sh-through-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 650;
+}
+.sh-through .rk-word {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+
+/* A proxy's rank: four small squares and a word (Rank.tsx). */
+.rk {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.rk-sq {
+  display: inline-flex;
+  gap: 3px;
+}
+.rk-sq i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--bar);
+}
+.rk-sq i[data-on] {
+  background: var(--digi);
+}
+.rk[data-level="4"] .rk-sq i[data-on] {
+  background: var(--ok);
+}
+.rk-word {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.rk[data-level="0"] .rk-word,
+.rk-warn {
+  color: var(--danger-ink);
+}
+.rk-warn {
+  width: 15px;
+  height: 15px;
+}
+
+/* A page slides in when it opens: movement only, nothing see-through. */
+.sh-page {
+  animation: sh-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes sh-in {
+  from {
+    transform: translateY(10px);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-page {
+    animation: none;
+  }
+}
+
+/* ---------- The pages ---------- */
+.sh-main {
+  min-height: 0;
+  overflow: auto;
+  padding: 26px 34px 30px;
+  background: radial-gradient(1100px 520px at 88% -12%, var(--surface), var(--canvas) 62%);
+}
+
+.hm-cap {
+  margin-bottom: 12px;
+}
+.hm-btn {
+  height: 34px;
+  padding: 0 15px;
+  border: 1px solid var(--digi);
+  border-radius: 12px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.hm-btn:hover {
+  background: var(--digi-hover);
+}
+.hm-btn[data-plain] {
+  border-color: var(--bar);
+  background: var(--canvas);
+  color: var(--ink);
+}
+.hm-btn[data-plain]:hover {
+  color: var(--accent-ink);
+}
+.hm-ip {
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  color: var(--ink);
+}
+.hm-signal {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 15px;
+}
+.hm-signal span {
+  width: 5px;
+  border-radius: 1px;
+  background: var(--bar);
+}
+.hm-signal span:nth-child(1) {
+  height: 7px;
+}
+.hm-signal span:nth-child(2) {
+  height: 11px;
+}
+.hm-signal span:nth-child(3) {
+  height: 15px;
+}
+.hm-signal span[data-on] {
+  background: var(--ok);
+}
+
+/* A: the exit as big type */
+.hm-readout {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--hairline);
+}
+.hm-where {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 34px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.hm-where .fi {
+  font-size: 26px;
+  border-radius: 3px;
+}
+.hm-addr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 11px;
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+.hm-ms {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
+}
+.hm-through {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 18px;
+  font-size: 14px;
+}
+.hm-through-label {
+  color: var(--ink-soft);
+}
+.hm-through-name {
+  font-weight: 650;
+}
+.hm-through-detail {
+  color: var(--ink-soft);
+}
+.hm-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The live speed: two lines over hairlines, no filled area. */
+.hm-graph {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.hm-graph-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.hm-legend {
+  display: flex;
+  gap: 22px;
+  font-size: 13px;
+  color: var(--ink-mute);
+}
+.hm-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hm-legend i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+.hm-legend b {
+  color: var(--ink);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.hm-svg {
+  display: block;
+  width: 100%;
+  height: 150px;
+  margin-top: 6px;
+}
+.hm-svg .grid {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+.hm-svg .down {
+  fill: none;
+  stroke: var(--digi);
+  stroke-width: 2.2;
+}
+.hm-svg .up {
+  fill: none;
+  stroke: var(--aqua);
+  stroke-width: 2;
+}
+
+.hm-cols {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 34px;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* What is going through now: one row per app or site, a solid share bar. */
+.hm-flow {
+  display: grid;
+  grid-template-columns: 1fr 120px 74px;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13.5px;
+}
+.hm-flow-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 600;
+  min-width: 0;
+}
+.hm-flow-kind {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.hm-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.hm-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--digi);
+}
+.hm-flow-bytes {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-mute);
+}
+
+.hm-used {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.hm-num {
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.hm-num small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+
+/* The fastest places: a whole row connects. */
+.hm-places {
+  padding-top: 22px;
+}
+.hm-cols .hm-places {
+  padding-top: 0;
+}
+.hm-place {
+  display: grid;
+  grid-template-columns: 28px 1fr auto 64px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 42px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.hm-place:hover {
+  color: var(--accent-ink);
+}
+.hm-place .fi {
+  font-size: 17px;
+  border-radius: 2px;
+}
+.hm-place-name {
+  font-weight: 600;
+}
+.hm-place-ms {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-mute);
+}
+.hm-place-now {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ok);
+}
+
+/* B: the connection drawn as a route on the brand blue */
+.hm-route {
+  position: relative;
+  padding: 24px 26px 22px;
+  border-radius: 20px;
+  background: radial-gradient(700px 260px at 80% 0%, var(--sh-band-light), var(--sh-band) 70%);
+  color: #ffffff;
+}
+.hm-route .hm-cap {
+  color: #c9d8ff;
+}
+.hm-route .hm-cap::before {
+  background: #ffffff;
+}
+.hm-stations {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1.25fr;
+  gap: 24px;
+  margin-top: 6px;
+}
+.hm-line {
+  position: absolute;
+  left: 5px;
+  right: 18%;
+  top: 6px;
+  height: 2px;
+  background: #3d6fd6;
+  overflow: hidden;
+}
+.hm-line i {
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: #ffffff;
+  animation: hm-packet 2.4s linear infinite;
+}
+.hm-line i:nth-child(2) {
+  animation-delay: 0.8s;
+}
+.hm-line i:nth-child(3) {
+  animation-delay: 1.6s;
+}
+@keyframes hm-packet {
+  from {
+    left: -6px;
+  }
+  to {
+    left: 100%;
+  }
+}
+.hm-st {
+  position: relative;
+  padding-top: 24px;
+}
+.hm-st::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: #ffffff;
+}
+.hm-st-label {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #c9d8ff;
+}
+.hm-st-value {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.hm-st-value .fi {
+  font-size: 16px;
+  border-radius: 2px;
+}
+.hm-st-sub {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #c9d8ff;
+}
+.hm-st-sub .hm-ip {
+  color: #ffffff;
+}
+.hm-route-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.hm-route .hm-btn {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #0a1020;
+}
+.hm-route .hm-btn[data-plain] {
+  border-color: #6f97ec;
+  background: var(--sh-band);
+  color: #ffffff;
+}
+
+.hm-numbers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 22px;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+.hm-numbers > div {
+  padding: 16px 0 16px 18px;
+  border-left: 1px solid var(--hairline);
+}
+.hm-numbers > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.hm-numbers .hm-cap {
+  margin-bottom: 8px;
+}
+
+/* Home: what this proxy carries, in one sentence beside its rank. */
+.hm-cover {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13.5px;
+  color: var(--ink-mute);
+}
+.hm-cover[data-level="0"] .hm-cover-text {
+  color: var(--danger-ink);
+}
+.hm-link {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: var(--canvas);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.hm-link:hover {
+  color: var(--digi-hover);
+}
+.hm-where[data-off] {
+  color: var(--ink-mute);
+}
+
+/* ---------- Proxies (design lab) ---------- */
+.px-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+.px-title {
+  margin: 2px 0 0;
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.px-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.px-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  width: 260px;
+  padding: 0 12px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--canvas);
+}
+.px-search-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--ink-soft);
+}
+.px-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.px-note {
+  margin: 12px 0 18px;
+  max-width: 760px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+.px-list {
+  border-top: 1px solid var(--hairline);
+}
+.px-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1.1fr) minmax(0, 1.5fr) 64px 92px;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 62px;
+  padding: 8px 4px 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.px-row:hover .px-name b,
+.px-row:hover .px-act {
+  color: var(--accent-ink);
+}
+.px-row[data-now]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--digi);
+}
+.px-row .fi {
+  font-size: 18px;
+  border-radius: 2px;
+}
+.px-name,
+.px-rank {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.px-name b {
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.px-name small,
+.px-rank small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.px-ms {
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-mute);
+}
+.px-act {
+  text-align: right;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.px-row[data-now] .px-act {
+  color: var(--ok);
+}
+
+/* ---------- Settings (design lab) ---------- */
+.st {
+  max-width: 820px;
+}
+.st-sec {
+  margin-top: 22px;
+  border-top: 1px solid var(--hairline);
+}
+.st-sec h2 {
+  margin: 18px 0 4px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.st-row,
+.st-adv-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.st-row b,
+.st-adv-toggle b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.st-row small,
+.st-adv-toggle small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.st-adv-toggle {
+  margin-top: 26px;
+  border-top: 1px solid var(--hairline);
+}
+.st-adv h2 {
+  color: var(--accent-ink);
+}
+.st-ctl {
+  flex: none;
+}
+/* A switch with even corners and a square knob: never a pill. */
+.st-switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--track);
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.st-switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: #ffffff;
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.st-switch[data-on] {
+  background: var(--digi);
+}
+.st-switch[data-on] i {
+  transform: translateX(18px);
+}
+.st-seg {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--canvas);
+}
+.st-seg button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--ink-mute);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.st-seg button[data-on] {
+  background: var(--digi);
+  color: #ffffff;
+}
+.st-pick {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}

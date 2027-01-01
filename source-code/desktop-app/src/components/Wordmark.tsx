@@ -1,37 +1,29 @@
-import HLetter from "./HLetter";
+import { useId } from "react";
+import { LogoGradient } from "./HLetter";
+import { LOGO, LOGO_LIGHT } from "./logo.generated";
+
+const em = (units: number) => `${units / 1000}em`;
 
 /**
- * The HProxy wordmark, the official lockup.
- *
- * The name is H-Proxy and the H is the logo. The letterform IS the H of the
- * word, so the word beside it is
- * "Proxy", closed by a blue period, set as one word: the mark in our blue,
- * the word in ink, as the design page's look D draws it
- * (hproxy-website/components/design/app-look/bits.tsx, `Brand`). The mark and
- * the word are not two things placed next to each other.
- *
- * Alignment is `inline-flex items-baseline` because Tailwind preflight sets
- * `vertical-align: middle` on svg, which sinks the mark below the text baseline.
- * The mark is `0.73em`: DM Sans cap height plus a hair of optical overshoot, so
- * it reads as the first letter of the word rather than as a picture in front of
- * it. Both numbers are lifted from the website's version, not re-derived.
+ * The HProxy logo, the same drawing the website, the mails and the extension show (logo.generated.ts): the blue H, then "Proxy." with its
+ * dot in ink; on a dark ground the H is one step brighter and the word white (`--logo-*`, globals.css). `light`, on a blue surface: all of
+ * it takes the colour of the words round it. It is as large as the font size it stands in and stands on the text's line.
  */
-export default function Wordmark({
-  className = "",
-  /** On a dark or gradient surface: everything inherits the parent colour
-      instead of keeping a blue that would disappear. */
-  light = false,
-  gid = "wm",
-}: {
-  className?: string;
-  light?: boolean;
-  gid?: string;
-}) {
+export default function Wordmark({ className = "", light = false }: { className?: string; light?: boolean }) {
+  // Each logo on the page names its own gradient.
+  const id = `wm${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
-    <span translate="no" className={`inline-flex items-baseline font-bold tracking-[-0.025em] ${className}`} style={{ fontFamily: "var(--font-brand)" }}>
-      <HLetter fill={light ? "current" : "blue"} gid={gid} className="mr-[0.07em] h-[0.73em] w-auto" />
-      <span className={light ? "" : "text-ink"}>Proxy</span>
-      <span className={light ? "opacity-60" : "text-digi"}>.</span>
+    <span translate="no" className={`inline-block whitespace-nowrap ${className}`}>
+      <svg
+        viewBox={`0 0 ${LOGO.w} ${LOGO.base}`}
+        role="img"
+        aria-label="HProxy"
+        style={{ display: "inline-block", verticalAlign: "baseline", overflow: "visible", width: em(LOGO.w), height: em(LOGO.base) }}
+      >
+        {light ? null : <LogoGradient id={id} />}
+        <path transform={`scale(${LOGO.hScale})`} d={LOGO.hPath} fill={light ? "currentColor" : `url(#${id})`} />
+        <path d={LOGO.word} style={{ fill: light ? "currentColor" : `var(--logo-word, ${LOGO_LIGHT.word})` }} />
+      </svg>
     </span>
   );
 }

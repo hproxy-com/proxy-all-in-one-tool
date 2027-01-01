@@ -3,7 +3,6 @@
    release (2026-10-12, the redesign as a proxy connector).
 
      node scripts/popup-states.mjs <output folder>
-     node scripts/popup-states.mjs <output folder> --free   (adds a live free exit)
      node scripts/popup-states.mjs <output folder> --white  (the white look)
 
    Opens the popup of THIS folder's extension in Chrome for Testing (never
@@ -21,7 +20,9 @@
         leaves by this machine's own address, so its checks rightly find a
         leak and open by themselves)
      5  the checks open
-     6  Free, and 7 a country pointed at (its star and Connect)
+     6  a list pasted into the popup and tested there (1.1.0): its
+        proxies run on this machine, two answer and one does not
+     (6 and 7 were the Free tab and a country until 1.0.9)
      8a a kept proxy whose login is refused
      8b a kept proxy that does not answer, while it is asked again
      8c the same, later
@@ -50,7 +51,6 @@ import { deadPort, startTestProxy } from "../tests/e2e/test-proxy.mjs";
 const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ARGS = process.argv.slice(2);
 const OUT = resolve(ARGS.find((a) => !a.startsWith("--")) || join(EXT, "dist", "states"));
-const FREE = ARGS.includes("--free");
 const WHITE = ARGS.includes("--white");
 mkdirSync(OUT, { recursive: true });
 const ID = extensionIdFromKey(JSON.parse(readFileSync(join(EXT, "manifest.json"), "utf8")).key);
@@ -173,14 +173,16 @@ try {
   await js(`document.querySelector('.row-editor [data-act="save"]').click()`);
   await sleep(600);
   console.log("saved from the editor:", await js(`${row("203.0.113.24:3128")}.querySelector(".row-name").textContent`));
-  await js(`document.getElementById("expirySort").click()`);
+  const order = (v) => js(`(() => { const o = document.getElementById("savedOrder"); o.value = ${JSON.stringify(v)}; o.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await order("expiring");
   await sleep(300);
   await capture("2g-soonest-first");
-  await js(`document.getElementById("expirySort").click()`);
+  await order("recent");
   // The test proxy on this machine as a plan that ended three days ago.
   await js(lastDays([{ host: "127.0.0.1", port: proxy.port, scheme: "http", username: "demo", password: "demo-pass", country: "", name: "Old plan", expires: -3 }]));
   await sleep(600);
-  await js(`${row(`127.0.0.1:${proxy.port}`)}.click()`);
+  // A saved proxy with a login is keyed with its user since 1.0.7 (places.js, keyOf).
+  await js(`${row(`demo@127.0.0.1:${proxy.port}`)}.click()`);
   await until(`document.getElementById("conn").dataset.phase === "on"`, 15);
   await sleep(900);
   await capture("2h-ended-connects");
@@ -230,13 +232,28 @@ try {
   await js(`document.getElementById("checksToggle").click()`);
   await sleep(400);
 
-  await js(`document.querySelector('[data-surface="vpn"]').click()`);
-  await sleep(1500);
-  await capture("6-free");
-  await capture("7-free-hover", "#countryList .row[data-cc]:nth-child(3)");
-  await unhover();
-  await js(`document.querySelector('[data-surface="proxies"]').click()`);
-  await sleep(600);
+  // A list pasted into the popup: two proxies of this machine answer, a dead port does not.
+  {
+    const a = await startTestProxy();
+    const b = await startTestProxy();
+    const gone = await deadPort();
+    const lines = [`127.0.0.1:${a.port}`, `127.0.0.1:${b.port}`, `127.0.0.1:${gone}`].join("\n");
+    await js(`(() => { const input = document.getElementById("byoInput"); input.focus();
+      const data = new DataTransfer(); data.setData("text/plain", ${JSON.stringify(lines)});
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); return true; })()`);
+    await sleep(400);
+    await capture("6-list-testing");
+    await until(`!document.getElementById("byoRemoveDead").hidden`, 40);
+    await sleep(500);
+    await capture("6b-list-tested");
+    await js(`document.getElementById("byoRemoveDead").click()`);
+    await sleep(600);
+    await capture("6c-list-dead-removed");
+    await js(`chrome.storage.local.get("hproxy_byo").then((o) => chrome.storage.local.set({ hproxy_byo: o.hproxy_byo.filter((x) => ![${a.port}, ${b.port}].includes(Number(x.port))) }))`);
+    await sleep(400);
+    await a.close();
+    await b.close();
+  }
 
   // A kept proxy whose login is wrong, and one that never answers.
   const dead = await deadPort();
@@ -245,8 +262,8 @@ try {
     { host: "127.0.0.1", port: ${dead}, scheme: "http", username: "", password: "", country: "" },
     ...o.hproxy_byo.filter((x) => x.host !== "127.0.0.1") ] }))`);
   await sleep(600);
-  await js(`${row(`127.0.0.1:${second.port}`)}.click()`);
-  await until(`${row(`127.0.0.1:${second.port}`)}.classList.contains("is-warn")`, 10);
+  await js(`${row(`demo@127.0.0.1:${second.port}`)}.click()`);
+  await until(`${row(`demo@127.0.0.1:${second.port}`)}.classList.contains("is-warn")`, 10);
   await sleep(600);
   await capture("8a-login-refused");
   await js(`${row(`127.0.0.1:${dead}`)}.click()`);
@@ -270,20 +287,6 @@ try {
   await js(`document.getElementById("sheetBack").click()`);
   await sleep(300);
 
-  if (FREE) {
-    await js(`document.querySelector('[data-surface="vpn"]').click()`);
-    await sleep(800);
-    await js(`document.getElementById("quickBtn").click()`);
-    await sleep(900);
-    await capture("9-free-connecting");
-    if (await until(`document.getElementById("conn").dataset.phase === "on"`, 60)) {
-      await until(`document.getElementById("analyze").dataset.state === "done"`, 20);
-      await sleep(800);
-      await capture("10-free-connected");
-      console.log("free exit checks:", await js(`document.getElementById("verdictHead").textContent + " | " + document.getElementById("checksCount").textContent`));
-      await js(`chrome.runtime.sendMessage({ type: "disconnect" })`);
-    } else console.log("no free exit connected within 60 s");
-  }
 } finally {
   console.log("script errors on the page:", errors.length ? errors : "none");
   await close();

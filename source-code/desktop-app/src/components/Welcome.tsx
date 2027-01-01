@@ -4,10 +4,9 @@ import type { View } from "./TitleBar";
 import { Button, Icon } from "./ui";
 
 /* The first start (since 2026-10-22: most new copies came from a store's own search, with no
-   proxies yet). Three ways to start, asked once: I have proxies (My proxies and its box), Try a free
-   proxy (the Free tab, where they pick one themselves: the switch still never picks a free proxy by
-   itself), Check a list (the Checker). Skip or Escape closes it. Only a new copy is asked
-   (lib/settings.ts, `welcomed`). */
+   proxies yet). Two ways to start, asked once: I have proxies (My proxies and its box), Check a
+   list (the Checker). Skip or Escape closes it. Only a new copy is asked (lib/settings.ts,
+   `welcomed`). The sidebar frame asks nothing: its first screen is the add screen (connect/AddScreen.tsx). */
 
 type Way = { title: string; words: string; icon: (p: { className?: string }) => JSX.Element; view: View; pane?: ProxiesPane };
 
@@ -18,13 +17,6 @@ const WAYS: readonly Way[] = [
     icon: Icon.key,
     view: "proxies",
     pane: "proxies",
-  },
-  {
-    title: "Try a free proxy",
-    words: "Public proxies by country, tested first. Fine for a look, never for logins.",
-    icon: Icon.globe,
-    view: "proxies",
-    pane: "free",
   },
   {
     title: "Check a list",

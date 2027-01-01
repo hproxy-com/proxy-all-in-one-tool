@@ -1,0 +1,1191 @@
+/* The app's pages in a sidebar made of cards (components/shell/SideNav.tsx): cards two by two, switches on cards,
+   the chosen page solid blue, labels large enough to read. Light: white cards with a hairline. Dark: the app's own
+   surface. The connected card is solid blue. Solid fills only, even corners. */
+
+.sn,
+.dash-switches {
+  --sn-card: var(--canvas);
+  --sn-line: var(--bar);
+}
+[data-theme="midnight"] :is(.sn, .dash-switches) {
+  --sn-card: var(--surface);
+  --sn-line: var(--hairline);
+}
+/* A little wider in a big window, its cards a little lower in a low one: the sidebar keeps the window's measure. */
+.sn {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: clamp(6px, 1vh, 10px);
+  width: clamp(252px, 13.4vw, 304px);
+  min-height: 0;
+  overflow-y: auto;
+  padding: clamp(6px, 1.5vh, 14px) 12px;
+  background: var(--canvas);
+  border-right: 1px solid var(--hairline);
+}
+/* The logo (Wordmark.tsx): the blue H, the word in the words' colour. */
+.sn-brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: clamp(44px, 6.4vh, 56px);
+  padding-left: 13px;
+  font-size: 27px;
+  color: var(--ink);
+}
+/* One card: a glyph on top (and a switch or a mark), the word below. */
+.sn-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(5px, 1.6vh, 14px);
+  min-height: clamp(66px, 11vh, 100px);
+  padding: clamp(9px, 1.5vh, 14px) 12px clamp(8px, 1.4vh, 13px);
+  border: 1px solid var(--sn-line);
+  border-radius: 14px;
+  background: var(--sn-card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease;
+}
+.sn-card b {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.005em;
+}
+.sn-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sn-ico {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink-mute);
+  transition: color 200ms ease;
+}
+
+.sn-grid {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: inherit;
+}
+/* The short word stands in for the long one along a narrow window's foot. */
+.sn-page .short {
+  display: none;
+}
+
+/* The pages: the chosen one solid blue, a hover colours the words. */
+.sn-page {
+  cursor: pointer;
+}
+.sn-page:hover b,
+.sn-page:hover .sn-ico {
+  color: var(--accent-ink);
+}
+.sn-page.is-active {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+.sn-page.is-active b,
+.sn-page.is-active .sn-ico {
+  color: #ffffff;
+}
+.sn-new {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--danger);
+}
+
+/* The kill switch, last of all at the sidebar's foot: an option, so a quiet row on a hairline, its whole row the
+   switch. On, its shield takes our blue. */
+.sn-kill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--sn-line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* A quiet line since 2026-12-31: the name, its state in a word (on in green), a press opens it in Settings. */
+.sn-kill b {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.sn-kill-state {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-mute);
+}
+.sn-kill[data-on] .sn-kill-state {
+  color: var(--ok);
+}
+/* At the sidebar's foot (2026-12-31): a card of its own like the pages above it, apart from them, with an arrow, as a
+   press opens it in Settings. */
+.sn > .sn-kill {
+  margin-top: auto;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--sn-line);
+  border-radius: 14px;
+  background: var(--sn-card);
+  transition: border-color 200ms ease;
+}
+.sn > .sn-kill:hover {
+  border-color: var(--ink-soft);
+}
+.sn-kill-go {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ink-mute);
+  transition:
+    color 160ms ease,
+    transform 160ms ease;
+}
+.sn-kill:hover .sn-kill-go {
+  color: var(--ink);
+  transform: translateX(2px);
+}
+html[data-frame="rail"] .sn-kill-go {
+  display: none;
+}
+/* The pages' marks a size larger (2026-12-31). */
+.sn-page .sn-ico {
+  width: 24px;
+  height: 24px;
+}
+.sn-kill[data-on] .sn-ico {
+  color: var(--digi);
+}
+.sn-kill:hover b {
+  color: var(--accent-ink);
+}
+.sn-kill:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.sn-sw {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--track);
+  transition: background-color 180ms ease;
+}
+.sn-sw > i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #ffffff;
+  transition: transform 200ms cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+.sn-sw[data-on] {
+  background: var(--digi);
+}
+.sn-sw[data-on] > i {
+  transform: translateX(16px);
+}
+
+/* The connection, on top: Connect or Disconnect in one press. */
+.sn-conn {
+  flex: none;
+  gap: 6px;
+  min-height: clamp(96px, 14.4vh, 128px);
+  cursor: pointer;
+}
+.sn-conn:disabled {
+  cursor: default;
+}
+.sn-conn-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.sn-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--knob-mark);
+}
+.sn-conn[data-phase="connecting"] .sn-mark,
+.sn-conn[data-phase="switching"] .sn-mark,
+.sn-conn[data-phase="rotating"] .sn-mark {
+  background: var(--warn);
+}
+.sn-conn-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.sn-conn-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sn-conn-name .fi {
+  flex: none;
+  font-size: 15px;
+  border-radius: 2px;
+}
+.sn-conn-act {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.sn-conn-ico {
+  width: 15px;
+  height: 15px;
+}
+.sn-conn[data-phase="on"] {
+  border-color: var(--digi-deep);
+  background: linear-gradient(135deg, var(--digi) 0%, var(--digi-deep) 100%);
+  color: #ffffff;
+}
+.sn-conn[data-phase="on"] .sn-conn-state {
+  color: #d6e2ff;
+}
+.sn-conn[data-phase="on"] .sn-mark {
+  background: #3ddc97;
+}
+.sn-conn[data-phase="on"] .sn-conn-act {
+  color: #ffffff;
+}
+
+/* The foot, two quiet lines (2026-11-30: no grey box, no pill, no graph): where you appear (a
+   small square for the state, the flag, the address, the city), and the speed while connected. */
+.sn-stats {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding: 12px 8px 8px;
+}
+.sn-ip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+.sn-ip:hover {
+  color: var(--accent-ink);
+}
+.sn-ip-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink-soft);
+}
+.sn-ip[data-tone="ok"] .sn-ip-mark {
+  background: var(--ok);
+}
+.sn-ip[data-tone="warn"] .sn-ip-mark {
+  background: var(--warn);
+}
+.sn-ip .fi {
+  flex: none;
+  font-size: 14px;
+  border-radius: 2px;
+}
+.sn-ip-addr {
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-weight: 700;
+}
+.sn-ip-city {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--ink-soft);
+}
+.sn-speed {
+  display: flex;
+  gap: 8px;
+  padding-left: 16px;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+/* With the pages in the sidebar, the title bar is a slim strip over the page: the window's buttons and an update
+   waiting at its right end, the rest of it (and the sidebar's top, the wordmark) to drag the window by. */
+.ux-titlebar.ux-titlebar--side {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 0;
+  height: 36px;
+  background: none;
+}
+.ux-titlebar--side > :first-child {
+  display: none;
+}
+.ux-titlebar--side .ux-titleright {
+  flex: 1;
+  height: 36px;
+  padding: 0;
+}
+
+/* The strip's start in a window as narrow as a phone: the name, where you appear, Help. */
+.sn-strip {
+  display: none;
+}
+
+/* ---------- A narrower window: the same cards in one column ----------
+   html[data-frame], lib/frame.ts. Every card is a glyph over its word; they share the height there is, so a low
+   window needs no scrolling. */
+html[data-frame="rail"] .sn {
+  gap: clamp(5px, 0.9vh, 8px);
+  width: 110px;
+  padding: 8px 8px 10px;
+}
+html[data-frame="rail"] .sn-brand {
+  justify-content: center;
+  height: 40px;
+  padding: 0;
+  font-size: 21px;
+}
+html[data-frame="rail"] .sn-grid {
+  display: contents;
+}
+html[data-frame="rail"] .sn-card {
+  flex: 0 1 64px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 46px;
+  padding: 4px;
+  text-align: center;
+}
+html[data-frame="rail"] .sn-card b {
+  font-size: 13px;
+  line-height: 1.15;
+}
+html[data-frame="rail"] .sn-kill {
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-height: 74px;
+  padding: 8px 2px 2px;
+  text-align: center;
+}
+html[data-frame="rail"] .sn-kill b {
+  flex: none;
+  font-size: 13px;
+  line-height: 1.15;
+}
+html[data-frame="rail"] .sn-kill .sn-ico {
+  display: none;
+}
+html[data-frame="rail"] .sn-new {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+}
+html[data-frame="rail"] .sn-conn {
+  flex-basis: 92px;
+  min-height: 66px;
+}
+html[data-frame="rail"] .sn-conn-state {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+}
+html[data-frame="rail"] .sn-conn-state .say,
+html[data-frame="rail"] .sn-conn-name {
+  display: none;
+}
+html[data-frame="rail"] .sn-conn-act {
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  line-height: 1.15;
+}
+html[data-frame="rail"] .sn-conn-ico {
+  width: 24px;
+  height: 24px;
+}
+html[data-frame="rail"] .sn-stats {
+  align-items: center;
+  padding: 6px 0 0;
+}
+html[data-frame="rail"] .sn-ip {
+  flex-direction: column;
+  gap: 5px;
+  max-width: 100%;
+  text-align: center;
+}
+html[data-frame="rail"] :is(.sn-ip-mark, .sn-ip-addr, .sn-speed) {
+  display: none;
+}
+html[data-frame="rail"] .sn-ip-city {
+  max-width: 94px;
+  color: var(--ink-mute);
+}
+@media (max-height: 760px) {
+  html[data-frame="rail"] .sn-stats {
+    display: none;
+  }
+}
+
+/* ---------- As narrow as a phone: the pages along the foot ---------- */
+html[data-frame="phone"] .ux-frame {
+  flex-direction: column-reverse;
+}
+html[data-frame="phone"] .sn {
+  width: auto;
+  padding: 6px 8px 8px;
+  overflow: visible;
+  border-right: 0;
+  border-top: 1px solid var(--hairline);
+}
+html[data-frame="phone"] .sn > :not(nav) {
+  display: none;
+}
+html[data-frame="phone"] .sn > nav {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+html[data-frame="phone"] .sn-page {
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 58px;
+  padding: 6px 2px;
+  border-color: transparent;
+  background: none;
+}
+html[data-frame="phone"] .sn-page b {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+html[data-frame="phone"] .sn-page:not(.is-active) b {
+  color: var(--ink-mute);
+}
+html[data-frame="phone"] .sn-page.is-active {
+  border-color: var(--digi);
+  background: var(--digi);
+}
+html[data-frame="phone"] .sn-page[data-page="help"],
+html[data-frame="phone"] .sn-page .long {
+  display: none;
+}
+html[data-frame="phone"] .sn-page .short {
+  display: inline;
+}
+html[data-frame="phone"] .ux-titlebar.ux-titlebar--side {
+  height: 46px;
+}
+html[data-frame="phone"] .ux-titlebar--side .ux-titleright {
+  flex: none;
+  height: 46px;
+}
+html[data-frame="phone"] .ux-titlebar--side .ux-winbtn {
+  width: 34px;
+}
+html[data-frame="phone"] .sn-strip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 0 0 16px;
+  font-size: 20px;
+}
+.sn-strip .sn-ip {
+  flex: 1;
+  gap: 6px;
+}
+.sn-strip .sn-ip-addr {
+  display: none;
+}
+.sn-strip .sn-ip-city {
+  color: var(--ink);
+}
+.sn-strip-help {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 38px;
+  border: 0;
+  background: none;
+  color: var(--ink-mute);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+.sn-strip-help svg {
+  width: 21px;
+  height: 21px;
+}
+.sn-strip-help:hover,
+.sn-strip-help[aria-current="page"] {
+  color: var(--accent-ink);
+}
+.sn-strip-help .sn-new {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+}
+/* The kill switch stands on the Dashboard there, a row on the page's own card. */
+.dash-switches {
+  display: none;
+}
+html[data-frame="phone"] .dash-switches {
+  display: block;
+}
+.dash-switches .sn-kill {
+  min-height: 60px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--sn-card);
+}
+
+/* ---------- The connection card, B and C (shell/ConnCard.tsx) ----------
+   The state and the time, the place large with its flag, the address you appear as and its round trip, and one button
+   as wide as the card: our blue while nothing goes through, white on the blue card once connected. C lays it on the
+   world, as the Dashboard's top. */
+.sn-ctl {
+  --ctl: var(--sn-card);
+  flex: none;
+  gap: 0;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 14px 14px 14px;
+  overflow: hidden;
+  background: var(--ctl);
+}
+.sn-ctl[data-phase="on"]:not([data-failing]) {
+  --ctl: #0158ff;
+  border-color: #0158ff;
+  background: radial-gradient(140% 120% at 10% 0%, #2a6dff 0%, #0158ff 45%, #0146cc 100%);
+  color: #ffffff;
+}
+.sn-ctl[data-map]:not([data-phase="on"]) {
+  --ctl: #12204a;
+  border-color: #12204a;
+  background: #12204a;
+  color: #ffffff;
+}
+.sn-ctl[data-map][data-failing] {
+  --ctl: #3a2a10;
+  border-color: #3a2a10;
+  background: #3a2a10;
+}
+/* Connecting, moving to another place or taking a new IP (2026-12-27): orange while it is under way, our blue once it
+   holds. A deep orange, so the white words on it read at 4.6 to 1; the dot and the button go white. */
+.sn-card.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"]):not([data-failing]) {
+  --ctl: #cc4a0e;
+  border-color: #cc4a0e;
+  background: radial-gradient(140% 120% at 10% 0%, #cc4a0e 0%, #b8420c 55%, #a3390a 100%);
+  color: #ffffff;
+}
+.sn-card.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"]):not([data-failing]) :is(.sn-ctl-state, .sn-ctl-facts) {
+  color: #ffffff;
+}
+.sn-card.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"]):not([data-failing]) .sn-ctl-state em {
+  color: #ffffff;
+}
+.sn-card.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"]):not([data-failing]) .sn-mark {
+  background: #ffffff;
+}
+.sn-card.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"]):not([data-failing]) .sn-ctl-go,
+.sn-card.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"]):not([data-failing]) .sn-ctl-go:hover:not(:disabled) {
+  background: #ffffff;
+  color: #a3390a;
+}
+.sn-ctl-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 78%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 78%);
+}
+.sn-ctl-art .ux-map {
+  --ink: #ffffff;
+  --card: var(--ctl);
+  --digi: #ffffff;
+  position: absolute;
+  top: -6%;
+  right: -18%;
+  width: 118%;
+  height: 92%;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: auto;
+}
+.sn-ctl > :not(.sn-ctl-art) {
+  position: relative;
+  z-index: 1;
+}
+.sn-ctl-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-mute);
+}
+.sn-ctl-state em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--ink);
+}
+:is(.sn-ctl[data-phase="on"]:not([data-failing]), .sn-ctl[data-map]) .sn-ctl-state {
+  color: #d6e2ff;
+}
+:is(.sn-ctl[data-phase="on"]:not([data-failing]), .sn-ctl[data-map]) .sn-ctl-state em {
+  color: #ffffff;
+}
+.sn-ctl[data-phase="on"] .sn-mark {
+  background: #3ddc97;
+}
+.sn-ctl:is([data-phase="connecting"], [data-phase="switching"], [data-phase="rotating"], [data-failing]) .sn-mark {
+  background: #f3b843;
+}
+.sn-ctl-place {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin-top: 14px;
+}
+.sn-ctl-place .fi {
+  flex: none;
+  font-size: 19px;
+  border-radius: 2px;
+}
+.sn-ctl-place b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sn-ctl-facts {
+  min-height: 19px;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-mute);
+}
+:is(.sn-ctl[data-phase="on"]:not([data-failing]), .sn-ctl[data-map]) .sn-ctl-facts {
+  color: #d6e2ff;
+}
+.sn-ctl-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  margin-top: 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #0158ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.sn-ctl-go:hover:not(:disabled) {
+  background: #1f6cff;
+}
+.sn-ctl-go:disabled {
+  cursor: default;
+}
+.sn-ctl-go:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+:is(.sn-ctl[data-phase="on"]:not([data-failing]), .sn-ctl[data-map]) .sn-ctl-go {
+  background: #ffffff;
+  color: #0158ff;
+}
+:is(.sn-ctl[data-phase="on"]:not([data-failing]), .sn-ctl[data-map]) .sn-ctl-go:hover:not(:disabled) {
+  background: #ffffff;
+  color: #0146cc;
+}
+/* A window of medium width: the card keeps its button, with the word, and the state's square. */
+html[data-frame="rail"] .sn-ctl {
+  flex: 0 1 auto;
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 10px 8px 8px;
+  text-align: left;
+}
+html[data-frame="rail"] .sn-ctl :is(.sn-ctl-place, .sn-ctl-facts, .sn-ctl-art),
+html[data-frame="rail"] .sn-ctl-state em {
+  display: none;
+}
+html[data-frame="rail"] .sn-ctl-state {
+  font-size: 12px;
+}
+html[data-frame="rail"] .sn-ctl-go {
+  height: 40px;
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+/* On a card this small the country itself is the mark: no ring over the words. */
+.sn-ctl-art :is(.ux-map-pin, .ux-map-city) {
+  display: none;
+}
+
+/* The connection card's colours while nothing goes through (D, E, F); connected, all of them are our blue. */
+.sn-ctl[data-tone="D"]:not([data-phase="on"]) {
+  --ctl: #0146cc;
+  border-color: #0146cc;
+  background: radial-gradient(140% 120% at 10% 0%, #1f63f5 0%, #0146cc 55%, #01389f 100%);
+}
+.sn-ctl[data-tone="E"]:not([data-phase="on"]) {
+  --ctl: #0f0f11;
+  border-color: #1d1d21;
+  background: #0f0f11;
+}
+.sn-ctl[data-tone="E"]:not([data-phase="on"]) .sn-ctl-art .ux-map {
+  --digi: #0158ff;
+}
+.sn-ctl[data-tone="E"]:not([data-phase="on"]) .sn-ctl-art {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.sn-ctl[data-tone="F"]:not([data-phase="on"]) {
+  --ctl: #0b1a46;
+  border-color: #0b1a46;
+  background: linear-gradient(180deg, #0a1638 0%, #0b1a46 48%, #0b3fb8 100%);
+}
+/* On white, E is the page's own white card with the world in grey. */
+html:not([data-theme="midnight"]) .sn-ctl[data-tone="E"]:not([data-phase="on"]) {
+  --ctl: #ffffff;
+  border-color: var(--hairline);
+  background: #ffffff;
+  color: var(--ink);
+}
+html:not([data-theme="midnight"]) .sn-ctl[data-tone="E"]:not([data-phase="on"]) .sn-ctl-art .ux-map {
+  --ink: #0a1020;
+}
+html:not([data-theme="midnight"]) .sn-ctl[data-tone="E"]:not([data-phase="on"]) :is(.sn-ctl-state, .sn-ctl-facts) {
+  color: var(--ink-mute);
+}
+html:not([data-theme="midnight"]) .sn-ctl[data-tone="E"]:not([data-phase="on"]) .sn-ctl-state em {
+  color: var(--ink);
+}
+html:not([data-theme="midnight"]) .sn-ctl[data-tone="E"]:not([data-phase="on"]) .sn-ctl-go {
+  background: #0158ff;
+  color: #ffffff;
+}
+
+/* ---------- Profiles (shell/ProfileSwitch.tsx, since 2026-12-22) ----------
+   B: a row of its own above the connection card, the word "Profile" over the name, like the sidebar's cards. C: the
+   card's top line, the name white on the card's colour. On a phone-wide window: at the top of the Dashboard. The menu:
+   a solid sheet under the button, every profile with how many proxies it holds, the one in use in our blue with a
+   check; under them New profile in our blue words, Rename and Remove in quiet words. */
+.pf {
+  position: relative;
+  flex: none;
+}
+.pf-btn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--sn-line);
+  border-radius: 14px;
+  background: var(--sn-card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.pf-btn:hover {
+  border-color: var(--digi);
+}
+.pf-word {
+  grid-column: 1;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.pf-btn b {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-btn svg {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-mute);
+  transition: transform 160ms ease;
+}
+.pf[data-open] .pf-btn svg {
+  transform: rotate(180deg);
+}
+html[data-frame="rail"] .pf[data-where="top"] .pf-word {
+  display: none;
+}
+html[data-frame="rail"] .pf[data-where="top"] .pf-btn {
+  padding: 8px 8px 8px 10px;
+}
+html[data-frame="rail"] .pf[data-where="top"] .pf-btn b {
+  font-size: 13.5px;
+}
+/* C: on the card, the name is its first line. */
+.pf[data-where="card"] {
+  position: relative;
+  z-index: 1;
+  margin: -2px 0 2px;
+}
+.pf[data-where="card"] .pf-btn {
+  display: inline-grid;
+  width: auto;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffffff;
+}
+.pf[data-where="card"] .pf-word {
+  display: none;
+}
+.pf[data-where="card"] .pf-btn b {
+  font-size: 14px;
+}
+.pf[data-where="card"] .pf-btn svg {
+  width: 15px;
+  height: 15px;
+  color: #ffffff;
+}
+.pf[data-where="card"] .pf-btn:hover b {
+  color: #dbe6ff;
+}
+/* On a phone-wide window, at the top of the Dashboard; elsewhere the sidebar has it. */
+.pf[data-where="page"] {
+  display: none;
+}
+html[data-frame="phone"] .pf[data-where="page"] {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px;
+}
+/* The menu, under the button and inside the window. */
+.pf-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--bar);
+  border-radius: 16px;
+  background: var(--canvas);
+  box-shadow: var(--shadow);
+}
+.pf-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pf-item:hover {
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.pf-item b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15.5px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-item span {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.pf-item svg {
+  grid-column: 3;
+  width: 18px;
+  height: 18px;
+  color: var(--digi);
+}
+.pf-item[aria-checked="true"] b {
+  color: var(--digi);
+}
+.pf-do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 6px;
+  padding: 10px 6px 4px;
+  border-top: 1px solid var(--hairline);
+}
+.pf-form .pf-do {
+  margin-top: 4px;
+  padding: 6px 0 0;
+  border-top: 0;
+  justify-content: flex-start;
+}
+.pf-more {
+  display: inline-flex;
+  gap: 14px;
+}
+.pf-new,
+.pf-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pf-new {
+  color: var(--digi);
+}
+.pf-new svg {
+  width: 16px;
+  height: 16px;
+}
+.pf-quiet {
+  color: var(--ink-mute);
+}
+.pf-quiet:hover {
+  color: var(--ink);
+}
+.pf-danger {
+  color: var(--danger);
+}
+.pf-danger:hover {
+  color: var(--danger-ink);
+}
+.pf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 6px;
+}
+.pf-form label,
+.pf-form p {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.pf-form > b {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.pf-form input {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+.pf-form input:focus {
+  border-color: var(--digi);
+}
+.pf-go {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.pf-go:hover:not(:disabled) {
+  background: var(--digi-hover);
+}
+.pf-go:disabled {
+  background: var(--raised);
+  color: var(--ink-soft);
+  cursor: default;
+}
+/* Settings, While connected, in the looks without a head: whose it is. */
+.set-profile {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.set-profile b {
+  color: var(--ink);
+}
+/* The narrow column: the name alone, a size smaller; at the top of a phone-wide Dashboard: a card of the page. */
+html[data-frame="rail"] .pf[data-where="top"] .pf-btn {
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+}
+html[data-frame="rail"] .pf[data-where="top"] .pf-btn svg {
+  display: none;
+}
+html[data-frame="rail"] .pf[data-where="top"] .pf-btn b {
+  font-size: 13px;
+}
+.pf[data-where="page"] .pf-btn {
+  padding: 12px 16px;
+  border-color: var(--bar);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+/* Card C connected (2026-12-27): only the time at the top right, a round green dot before it. */
+.sn-ctl-state[data-quiet] em {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.sn-ctl-state[data-quiet] .sn-mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* The profile menu asks before a switch moves or stops a running connection (2026-12-27). */
+.pf-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 6px 6px;
+}
+.pf-ask b {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.pf-ask p {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+.pf-ask-do {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.pf-ask-btn {
+  height: 38px;
+  flex: 1;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.pf-ask-btn:hover {
+  border-color: var(--ink-soft);
+}
+.pf-ask-btn.is-main,
+.pf-ask-btn.is-main:hover {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}

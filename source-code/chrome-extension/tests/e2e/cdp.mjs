@@ -132,7 +132,7 @@ export class CDP {
  * Start Chrome for Testing with the unpacked extension and connect to it.
  * `profileDir` omitted = a fresh throwaway profile, deleted by close().
  */
-export async function launchWithExtension({ extensionDir, headless = true, profileDir, extraArgs = [], startUrl = "about:blank" }) {
+export async function launchWithExtension({ extensionDir, headless = true, profileDir, extraArgs = [], startUrl = "about:blank", keepWelcome = false }) {
   const exe = findChromeForTesting();
   const throwaway = !profileDir;
   const dir = profileDir || mkdtempSync(join(tmpdir(), "hproxy-ext-e2e-"));
@@ -171,6 +171,25 @@ export async function launchWithExtension({ extensionDir, headless = true, profi
     ws.addEventListener("error", () => reject(new Error("DevTools socket failed to open")), { once: true });
   });
   const cdp = new CDP(ws);
+
+  /* A fresh profile is a fresh install, and since 1.0.7 the extension opens
+     its welcome tab then (background.js, onInstalled). It arrives a moment
+     after a test opened its own page and takes the front, and Chrome stops
+     animating a page in the back: the popup's colour transitions froze at
+     their start (popup-look, 2026-11-10). Closed here as a person would close
+     it; a test about it keeps it (first-start.mjs). */
+  if (extensionDir && throwaway && !keepWelcome) {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const { targetInfos } = await cdp.send("Target.getTargets");
+      const welcome = targetInfos.find((t) => t.type === "page" && t.url.endsWith("/welcome.html"));
+      if (welcome) {
+        await cdp.send("Target.closeTarget", { targetId: welcome.targetId }).catch(() => {});
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
 
   async function close() {
     try {

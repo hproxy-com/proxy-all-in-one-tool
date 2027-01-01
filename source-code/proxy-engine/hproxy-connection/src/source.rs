@@ -76,7 +76,7 @@ pub fn source_of(lib: &Library, place: &Place) -> Result<(Source, Option<String>
             if members.is_empty() {
                 return Err(match skipped.first() {
                     Some(first) => format!("none of the lines could be read as a proxy (the first bad one is {first})"),
-                    None => "the group is empty".to_string(),
+                    None => "this group has no proxies yet: add some to it first".to_string(),
                 });
             }
             let list = List::new(members, rotation_of(g.rule, g.n))?.with_lines(member_lines)?;

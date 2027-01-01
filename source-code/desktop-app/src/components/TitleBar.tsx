@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode, type RefObject } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { supportChat } from "../lib/supportChat";
 import { isTauri } from "../lib/tauri";
@@ -16,8 +16,9 @@ export type View = "connect" | "proxies" | "checker" | "ai" | "help" | "settings
    words: "AI" on the tab, "Use with AI" on its page. Using it from an AI is a
    computer thing (an assistant starts the command-line tool): a phone has no
    such tab. */
-const NAV: { id: View; label: string; title: string; icon: (p: { className?: string }) => JSX.Element }[] = [
-  { id: "connect", label: "Connect", title: "Connect", icon: Icon.connect },
+export const NAV: { id: View; label: string; title: string; icon: (p: { className?: string }) => JSX.Element }[] = [
+  // Called "Dashboard" since 2026-11-30; the id stays "connect".
+  { id: "connect", label: "Dashboard", title: "Dashboard", icon: Icon.pulse },
   { id: "proxies", label: "Proxies", title: "Proxies", icon: Icon.layers },
   { id: "checker", label: "Checker", title: "Checker", icon: Icon.listCheck },
   { id: "ai", label: "AI", title: "Use with AI", icon: Icon.spark },
@@ -26,8 +27,9 @@ const NAV: { id: View; label: string; title: string; icon: (p: { className?: str
   { id: "settings", label: "Settings", title: "Settings", icon: Icon.settings },
 ];
 
+/** A window button's press. A browser has no window to move, so there it does nothing. */
 const ctrl = (fn: () => Promise<unknown>) => () => {
-  void fn().catch(() => {});
+  if (isTauri()) void fn().catch(() => {});
 };
 
 /** How much of the address fits on the right: all of it, all but the city, or none. */
@@ -111,7 +113,11 @@ function useAddressFit(side: RefObject<HTMLElement | null>): AddressFit {
  * from the top"). A computer's only: a phone has its own frame, with the tabs
  * along the bottom (phone/PhoneShell.tsx).
  */
-export default function TitleBar({ view, setView }: { view: View; setView: (v: View) => void }) {
+/** `side`: the pages sit in the sidebar (shell/SideNav.tsx), so the bar is a slim strip over the page with
+    only what a window needs: its drag region, the update notice and the window buttons. The browser preview
+    draws the buttons too there, so a page is looked at with what the window puts around it. `head`: what stands at
+    the strip's start in a window too narrow for a sidebar (SideNav.tsx, StripHead). */
+export default function TitleBar({ view, setView, side = false, head }: { view: View; setView: (v: View) => void; side?: boolean; head?: ReactNode }) {
   const row = useRef<HTMLElement>(null);
   const pill = useRef<HTMLElement>(null);
   const right = useRef<HTMLDivElement>(null);
@@ -122,17 +128,21 @@ export default function TitleBar({ view, setView }: { view: View; setView: (v: V
   return (
     <div
       data-tauri-drag-region
-      className="ux-titlebar grid shrink-0 select-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 bg-canvas"
+      className={cx(
+        "ux-titlebar grid shrink-0 select-none grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 bg-canvas",
+        side && "ux-titlebar--side",
+      )}
     >
       {/* The side columns carry the drag region too: Tauri drags only from an element that has it.
           The left margin is inside this column, not on the bar, so both sides stay equal. Both
           sides keep a 56 px row, the tabs centred on it; the tabs hang lower (globals.css). */}
       <div data-tauri-drag-region className="flex h-[56px] min-w-0 items-center pl-5 max-sm:pl-2.5">
         {/* In a narrow window the views are the whole width; the word goes, the views stay. */}
-        <Wordmark className="text-[20px] max-sm:hidden" gid="title-mark" />
+        {!side && <Wordmark className="text-[20px] text-ink max-sm:hidden" />}
       </div>
+      {head}
 
-      <nav ref={row} className="ux-navseg" aria-label="Screens">
+      <nav ref={row} className="ux-navseg" aria-label="Screens" hidden={side}>
         <i ref={pill} className="ux-pill" aria-hidden="true" />
         {NAV.map((t) => (
           <button
@@ -159,15 +169,15 @@ export default function TitleBar({ view, setView }: { view: View; setView: (v: V
         ref={right}
         data-tauri-drag-region
         data-address={address}
-        className={cx("ux-titleright flex h-[56px] min-w-0 items-center justify-end gap-1.5 pl-3", !isTauri() && "pr-5")}
+        className={cx("ux-titleright flex h-[56px] min-w-0 items-center justify-end gap-1.5 pl-3", !isTauri() && !side && "pr-5")}
       >
-        <IpPill onOpen={() => setView("connect")} />
+        {!side && <IpPill onOpen={() => setView("connect")} />}
         {/* Renders nothing unless an update is downloaded and ready. */}
         <UpdatePanel />
 
         {/* Straight after the address: the glyphs sit in the middle of 46 px buttons, so it
             already keeps about 23 px from the first one. */}
-        {isTauri() && (
+        {(isTauri() || side) && (
           <div className="flex h-full">
             <button type="button" onClick={ctrl(() => getCurrentWindow().minimize())} title="Minimize" className="ux-winbtn">
               <svg viewBox="0 0 12 12" className="h-[11px] w-[11px]" aria-hidden="true">

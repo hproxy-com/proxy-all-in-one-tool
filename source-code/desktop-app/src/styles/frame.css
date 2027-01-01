@@ -1,0 +1,220 @@
+/* The computer's frame: what every page beside the sidebar shares (html[data-shell="side"], set by main.tsx; the
+   tabs along the top and the phone never wear it). One place and one size for a page's title, one left edge and one
+   width for its content, one switch, even corners, words large and dark enough to read, and a window that may be
+   as small as 1000 by 600. The sidebar itself: sidenav.css. */
+
+html[data-shell="side"] {
+  --page-max: 1320px;
+  --page-x: 24px;
+}
+
+/* ---------- The window's own strip ----------
+   Its buttons, an update waiting and the drag region, over the page and never on it. */
+html[data-shell="side"] .ux-titlebar--side .ux-winbtn {
+  width: 46px;
+}
+
+/* ---------- One page ---------- */
+html[data-shell="side"] :is(.ux-page, .dash, .ai, .ux-help) {
+  width: 100%;
+  max-width: var(--page-max);
+  margin-inline: auto;
+  padding: 8px var(--page-x) 24px;
+}
+html[data-shell="side"] .ux-page--head {
+  padding-bottom: 0;
+}
+html[data-shell="side"] .ux-page--body {
+  padding-top: 16px;
+}
+html[data-shell="side"] .ux-page > .ux-flat:not(.ux-keep) {
+  padding-top: 0;
+}
+html[data-shell="side"] .ux-checkerpage {
+  padding-top: 0;
+}
+html[data-shell="side"] :is(.ux-pagetitle, .ai-head h1, .ux-help-head h1) {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 40px;
+  letter-spacing: -0.02em;
+}
+/* A settings row or a chat line as wide as the page is hard to follow across. */
+html[data-shell="side"] .ux-settings {
+  grid-template-columns: 200px minmax(0, 820px);
+  margin-top: 14px;
+}
+
+/* ---------- One switch ----------
+   The sidebar's: a track with even corners and a square knob. */
+html[data-shell="side"] .ux-setpane .ux-check .dot,
+html[data-shell="side"] .ux-setpane .ux-check:hover .dot,
+html[data-shell="side"] .ux-setpane .ux-check.is-disabled:hover .dot {
+  width: 38px;
+  border-radius: 6px !important;
+}
+html[data-shell="side"] .ux-setpane .ux-check .dot::after {
+  border-radius: 4px !important;
+}
+html[data-shell="side"] .ux-setpane .ux-check input:checked ~ .dot::after {
+  transform: translateX(16px);
+}
+
+/* ---------- Choosing one of a few: even corners, larger words ---------- */
+html[data-shell="side"] :is(.ux-pill, .ux-seg > .ux-pill) {
+  border-radius: 10px;
+}
+html[data-shell="side"] .ux-seg--sm .ux-seg-btn {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 13.5px;
+}
+
+/* ---------- Words people can read ----------
+   No caption under 13 px, and the quiet ones at 4.5 to 1 or better on what they stand on. */
+html[data-shell="side"][data-surface] {
+  --ink-soft: #5f687d;
+}
+html[data-shell="side"][data-surface][data-theme="midnight"] {
+  --ink-soft: #8b8b95;
+}
+html[data-shell="side"]
+  :is(
+    .sn-conn-state,
+    .sn-speed,
+    .dash-hint,
+    .dash-count,
+    .dash-rates small,
+    .dash-row-words small,
+    .dash-split-words,
+    .dash-apps-words,
+    .dash-row-end,
+    .ux-place .sub,
+    .ux-panecards .words span,
+    .ux-dropzone .or,
+    .ux-dropzone .kinds,
+    .ux-service .free,
+    .ux-site,
+    .ux-bubble-by,
+    .ux-bubble-foot,
+    .ux-keptnote,
+    .ux-add-corner .ready
+  ) {
+  font-size: 13px;
+}
+html[data-shell="side"] .ai-cap {
+  font-size: 15px;
+  letter-spacing: -0.005em;
+  text-transform: none;
+  color: var(--ink);
+}
+html[data-shell="side"] .sn-conn[data-phase="on"] .sn-conn-state {
+  color: #ffffff;
+}
+
+/* ---------- Words on the map ----------
+   The dots fade out behind the words at the left, so no letter stands on one. */
+html[data-shell="side"] .dv-hero-map .dash-hero-art {
+  -webkit-mask-image: radial-gradient(760px 250px at 0 100%, transparent 52%, #000 100%), radial-gradient(330px 104px at 0 0, transparent 52%, #000 100%);
+  mask-image: radial-gradient(760px 250px at 0 100%, transparent 52%, #000 100%), radial-gradient(330px 104px at 0 0, transparent 52%, #000 100%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+/* The map keeps to the right of the words, so the place it lights stands between them and the button. */
+html[data-shell="side"] .dv-hero-map .ux-map {
+  left: 22%;
+  width: 78%;
+}
+
+/* ---------- The sidebar's states and a short window ---------- */
+html[data-shell="side"] .sn-conn[data-failing] .sn-mark {
+  background: #f3b843;
+}
+html[data-shell="side"] .sn-sw:disabled {
+  cursor: default;
+}
+@media (max-height: 700px) {
+  html[data-shell="side"] .sn-stats {
+    padding-block: 6px 4px;
+  }
+}
+
+/* ---------- Help ----------
+   The chat stands on the page's left edge like every other page; one line and one button at its foot. */
+html[data-shell="side"] .ux-help {
+  height: 100%;
+}
+html[data-shell="side"] :is(.ux-help-thread, .ux-help-bar, .ux-help-head) {
+  width: 100%;
+  max-width: 860px;
+}
+html[data-shell="side"] .ux-help-who {
+  margin-top: 2px;
+  font-size: 14px;
+}
+html[data-shell="side"] .ux-help-thread {
+  padding: 18px 0;
+}
+html[data-shell="side"] .ux-bubble {
+  border-color: transparent;
+  background: var(--surface);
+  font-size: 15px;
+}
+html[data-shell="side"] .ux-bubble.is-mine {
+  background: var(--digi);
+}
+html[data-shell="side"] .ux-help-bar {
+  position: relative;
+  padding-top: 0;
+  border-top: 0;
+}
+html[data-shell="side"] .ux-help-box {
+  min-height: 54px;
+  padding: 15px 64px 15px 18px;
+  border-radius: 16px !important;
+  font-size: 15px;
+}
+html[data-shell="side"] .ux-help-send {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+html[data-shell="side"] .ux-help-send.is-ready {
+  background: var(--digi);
+  color: #ffffff;
+}
+
+/* ---------- Use with AI ---------- */
+html[data-shell="side"] .ai-head p {
+  max-width: none;
+  margin-top: 2px;
+}
+
+/* ---------- The Checker's head ----------
+   History ends where the box does: a word button's own padding stands outside the edge. */
+html[data-shell="side"] .ckr-head .ux-btn--text {
+  margin-right: -10px;
+}
+
+/* ---------- One line about the list ----------
+   What does not work, and what a check can add: a line of the page with its one action, no box drawn around it. */
+html[data-shell="side"] .ux-deadline {
+  padding: 4px 14px;
+  border-color: transparent;
+  background: none;
+}
+html[data-shell="side"] .ux-keepline {
+  border-color: transparent;
+  background: var(--surface);
+}
+
+/* ---------- Quiet words on our blue ----------
+   Light enough for 4.5 to 1 on it: the state, the line under the place, the second line of the row in use. */
+html[data-shell="side"] .dash-hero:not([data-phase="off"], [data-failing]) :is(.dash-state, .dv-line, .dv-leak),
+html[data-shell="side"] .dash-row[data-state="connected"] :is(.dash-row-lead, .dash-row-words small, .dash-row-end) {
+  color: #edf2ff;
+}

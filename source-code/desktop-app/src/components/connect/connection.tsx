@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from "react";
 import {
   CALLED_OFF,
   connectBack,
@@ -29,6 +29,7 @@ import {
   firstPlace,
   firstWorking,
   freeGroupName,
+  knownPlace,
   MAX_PROXIES,
   nextWorking,
   samePlace,
@@ -40,6 +41,10 @@ import {
   type Place,
   type ProxyView,
 } from "../../lib/places";
+import { OFF, ROUND, SIDE, usePick, addLookOf, addsInList } from "../../lib/picks";
+import { ownPart, profiles, type Profile } from "../../lib/profiles";
+import { startProfileSync } from "../../lib/profileSync";
+import { openSettingsSection } from "../../lib/settingsNav";
 import { placesStore } from "../../lib/placesStore";
 import { numberedNames } from "../../lib/review";
 import { pendingRemoves, type PendingRemove } from "../../lib/undoRemove";
@@ -55,8 +60,10 @@ import {
   type LeakRow,
 } from "../../lib/leaks";
 import type { View } from "../TitleBar";
-import type { ConnectionCardProps } from "./ConnectionCard";
+import type { ConnectionCardProps } from "./ConnectionParts";
 import type { DestinationsProps, DestTab, Incoming } from "./Destinations";
+import { askKillSwitchOff } from "./KillSwitchAsk";
+import { addOnArrival, useAdding, type Adding } from "./useAdding";
 import { useExitChecks } from "./useExitChecks";
 import { useLineCheck } from "./useLineCheck";
 import { usePasteAnywhere } from "./usePasteAnywhere";
@@ -95,6 +102,9 @@ import { useSavedChecks } from "./useSavedChecks";
     2026-10-12 (CheckerPage.tsx). */
 export type ProxiesPane = DestTab;
 
+/** The looks of a first start that open on the big add screen (lib/picks.ts, "first"). */
+export const BIG_STARTS: ReadonlySet<string> = new Set(["F", "G", "H", "I", "J", "K", "L"]);
+
 /** The day, for a new group's name: "3 Oct". */
 const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
@@ -102,11 +112,11 @@ const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", mon
 const noRoom = (left: number) =>
   `${spacedN(left)} ${left === 1 ? "proxy was" : "proxies were"} not saved: ${spacedN(MAX_PROXIES)} is the most. Remove some, or keep them as a group.`;
 
-/** Whether the view holds a proxy or group the relay names (a free place always counts). */
+/** Whether the view holds the proxy or group the relay names. */
 function knows(place: Place, proxies: ProxyView[], groups: GroupView[]): boolean {
   if (place.kind === "proxy") return proxies.some((p) => p.id === place.id);
   if (place.kind === "group") return groups.some((g) => g.id === place.id);
-  return true;
+  return false;
 }
 
 export type Connection = {
@@ -148,6 +158,38 @@ export type Connection = {
   /** The Checker's working ones kept in My proxies, each its own; settles once they are in. */
   keepLines: (lines: string[]) => Promise<void>;
   checkLines: (lines: string[]) => void;
+  /** Adding proxies with the one big screen (AddScreen.tsx); `bigAdd`: this window adds that way, else with the older
+      box and its review (AddProxies.tsx, PasteReview.tsx). */
+  adding: Adding;
+  bigAdd: boolean;
+  /** Add proxies, pressed outside the two pages that show it: there, with what is copied. */
+  addProxies: () => void;
+  /** Start no more tests of saved proxies. */
+  stopTesting: () => void;
+  /** The bytes that went through every saved proxy and group of every profile, each since it was saved (the
+      Dashboard's Data used, look K). */
+  usedEverywhere: number;
+  /** Settings, opened at one of its sections, a row of it shown (the sidebar's kill switch opens its row). */
+  openSettings: (section: string, focus?: string) => void;
+  /** Profiles (lib/profiles.ts): `on` while the look shows them; the places above are the ones of the profile in use. */
+  profiles: {
+    on: boolean;
+    list: Profile[];
+    active: string;
+    /** How many proxies and groups each profile holds, by its id. */
+    counts: Record<string, number>;
+    /** Put another profile in use: its settings come into place, and a connection moves to its place (or stops). */
+    use: (id: string) => void;
+    /** A new profile with today's settings, put in use at once. */
+    create: (name: string) => void;
+    /** A new profile beside the others (Settings' list); the one in use stays. Its id. */
+    add: (name: string) => string;
+    /** Settings' list of profiles; with `add`, its New profile form open. */
+    edit: (add?: boolean) => void;
+    rename: (id: string, name: string) => void;
+    /** Its proxies and groups go to the first of the others. */
+    remove: (id: string) => void;
+  };
 };
 
 const ConnectionContext = createContext<Connection | null>(null);
@@ -158,11 +200,30 @@ export function useConnection(): Connection {
   return c;
 }
 
+/** A page that stays alive behind the others stands still there: it sees the connection as it was when it was last
+    shown, and is not drawn again with every answer of a test nobody sees on it. */
+export function WhileShown({ active, children }: { active: boolean; children: ReactNode }) {
+  const now = useConnection();
+  const kept = useRef(now);
+  if (active) kept.current = now;
+  return <ConnectionContext.Provider value={kept.current}>{children}</ConnectionContext.Provider>;
+}
+
+/** Another connection for what is inside: the example Dashboard behind a first start's first step (DashDesign.tsx,
+    look J). */
+export function ConnectionStandIn({ value, children }: { value: Connection; children: ReactNode }) {
+  return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>;
+}
+
+/** A place from its key in lib/profiles.ts (`p-<id>`, `g-<id>`). */
+const keyPlace = (key?: string): Place | null => (!key ? null : key.startsWith("g-") ? { kind: "group", id: key.slice(2) } : key.startsWith("p-") ? { kind: "proxy", id: key.slice(2) } : null);
+
 export function ConnectionProvider({
   settings,
   onSettings,
   active,
   onConnectPage,
+  view: pageNow,
   setView,
   children,
 }: {
@@ -173,6 +234,8 @@ export function ConnectionProvider({
   active: boolean;
   /** Connect is the page on screen: one proxy pasted there stays there. */
   onConnectPage: boolean;
+  /** The page on screen. */
+  view: View;
   setView: (v: View) => void;
   children: ReactNode;
 }) {
@@ -181,8 +244,27 @@ export function ConnectionProvider({
   // (the tray's too) and every probe through a saved proxy.
   const places = useSyncExternalStore(placesStore.subscribe, placesStore.snapshot);
   useEffect(() => void placesStore.start(), []);
-  const { proxies, groups } = places.view;
-  const picked = places.view.picked ?? null;
+  /* Profiles (lib/profiles.ts, the round's part "profiles"): everything below sees the places of the profile in use;
+     the library itself holds them all. */
+  const profLook = usePick("profiles");
+  const profilesOn = SIDE && profLook !== "A" && profLook !== OFF;
+  const prof = useSyncExternalStore(profiles.subscribe, profiles.snapshot);
+  const { proxies: everyProxy, groups: everyGroup } = places.view;
+  const proxies = useMemo(
+    () => (profilesOn ? everyProxy.filter((p) => profiles.of(`p-${p.id}`, prof) === prof.active) : everyProxy),
+    [everyProxy, profilesOn, prof],
+  );
+  const groups = useMemo(
+    () => (profilesOn ? everyGroup.filter((g) => profiles.of(`g-${g.id}`, prof) === prof.active) : everyGroup),
+    [everyGroup, profilesOn, prof],
+  );
+  // Data used, all profiles together: what went through every saved place, as the app counts it (connect.rs).
+  const usedEverywhere = useMemo(
+    () => [...everyProxy, ...everyGroup].reduce((n, x) => n + (x.usage ? x.usage.up + x.usage.down : 0), 0),
+    [everyProxy, everyGroup],
+  );
+  // A pick saved by an older version (a free proxy, before 2026-11-30) reads as none.
+  const picked = knownPlace(places.view.picked);
   /* A problem with the last change to the places (no room, a group none of
      whose lines can be read), shown on the Proxies page until the next change
      goes through. */
@@ -198,7 +280,7 @@ export function ConnectionProvider({
   if (!removes.current)
     removes.current = pendingRemoves(
       (ids) =>
-        Promise.all(ids.map((id) => placesStore.forget(id))).then(
+        placesStore.forgetMany(ids).then(
           () => setPlacesProblem(null),
           (e: unknown) => setPlacesProblem(String(e)),
         ),
@@ -207,36 +289,24 @@ export function ConnectionProvider({
   const leaving = new Set(removing?.ids ?? []);
   const listed = leaving.size ? proxies.filter((x) => !leaving.has(x.id)) : proxies;
   /* What the switch connects to: the place connected last (a connect makes its place the pick;
-     adding proxies leaves the pick alone), unless that was a free proxy or it is gone; else the
-     place used last, else the one added last. The card names it, so a press never surprises.
-     With none of yours, nothing: never a free proxy by itself (since 2026-10-17; the place
-     connected last since 2026-10-18). The tray's Connect follows the same rule (hproxy-places,
-     `switch_place`). */
-  const pickStays = picked && picked.kind !== "free" && knows(picked, listed, groups) ? picked : null;
-  const chosen: Place | null = pickStays ?? firstPlace(listed, groups);
+     adding proxies leaves the pick alone), unless it is gone; else the place used last, else the
+     one added last. The card names it, so a press never surprises. With none of yours, nothing
+     (since 2026-10-17; the place connected last since 2026-10-18). The tray's Connect follows the
+     same rule (hproxy-places, `switch_place`). */
+  const pickStays = picked && knows(picked, listed, groups) ? picked : null;
+  // With profiles, the place connected last in this one comes next.
+  const lastHere = profilesOn ? keyPlace(prof.list.find((p) => p.id === prof.active)?.last) : null;
+  const chosen: Place | null = pickStays ?? (lastHere && knows(lastHere, listed, groups) ? lastHere : null) ?? firstPlace(listed, groups);
 
-  /* The list opens on My proxies, whatever was picked last: the app is for
-     people connecting proxies of their own, and free proxies are the extra. The place picked last stays remembered for the
-     switch, and "Change" on the card opens its tab. */
+  /* The list opens on My proxies, whatever was picked last: the app is for people connecting
+     proxies of their own. The place picked last stays remembered for the switch, and "Change" on
+     the card opens its tab. */
   const [pane, setPane] = useState<ProxiesPane>("proxies");
   const tab: DestTab = pane;
-  // The Free tab opens on the country and protocol of a free place picked
-  // last, once the places are read.
-  const [freeSocks5, setFreeSocks5] = useState(false);
-  const [freeCountry, setFreeCountry] = useState("");
-  const freeFromPick = useRef(false);
-  useEffect(() => {
-    if (!places.ready || freeFromPick.current) return;
-    freeFromPick.current = true;
-    if (picked?.kind === "free") {
-      setFreeSocks5(picked.socks5);
-      setFreeCountry(picked.country);
-    }
-  }, [places.ready, picked]);
 
   const [line, setLine] = useState("");
   const lineCheck = useLineCheck(line);
-  const { testing, checkingIds, checkSaved, testAll } = useSavedChecks(listed);
+  const { testing, checkingIds, checkSaved, testAll, stopTesting } = useSavedChecks(listed);
   /* The place the last connect failed on, and why: the Proxies page shows it
      on that place's row, since a click there connects without leaving the
      page (the card on Connect says it too). */
@@ -295,6 +365,15 @@ export function ConnectionProvider({
      connects (`thenConnect`). Both end when you leave the Proxies page. */
   const [addAsked, setAddAsked] = useState(0);
   const thenConnect = useRef(false);
+  /* The sidebar frame's Proxies page adds with one big screen (AddScreen.tsx), and so does its Dashboard; a first
+     start in today's look keeps its one field. */
+  // The big way of adding belongs to the Proxies page's G and to H, which keeps G's box above its table (H is locked
+  // since 2026-12-26; tied to G alone, every first start from F to L fell back to the plain Dashboard under H).
+  const proxiesLook = usePick("proxies");
+  const bigAdd = SIDE && (proxiesLook === "G" || proxiesLook === "H");
+  const firstLook = usePick("first");
+  const nothingSaved = places.ready && proxies.length === 0 && groups.length === 0;
+  const oneField = nothingSaved && onConnectPage && !BIG_STARTS.has(addLookOf(firstLook));
   const onProxiesPage = active && !onConnectPage;
   useEffect(() => {
     if (onProxiesPage) return;
@@ -303,6 +382,17 @@ export function ConnectionProvider({
   }, [onProxiesPage]);
   const takeText = (text: string, how: Incoming["how"] = "paste") => {
     if (!text.trim()) return;
+    // The big screen takes it on the page it was pasted on; on Groups a paste still starts a group.
+    if (bigAdd && !oneField && !(onProxiesPage && pane === "groups")) {
+      // K adds in the list: a paste anywhere goes to the Proxies page and in (AddInList.tsx).
+      if (addsInList(addLookOf(firstLook))) {
+        setPane("proxies");
+        setView("proxies");
+        addOnArrival();
+        return adding.take(text, "proxies");
+      }
+      return adding.take(text, onConnectPage ? "connect" : "proxies");
+    }
     // One proxy pasted or dropped on Connect goes into Connect's own field, checked at once,
     // and you stay where the switch is: its Connect, or Enter, connects through it. (It
     // used to send you to the Proxies page, where Add only saved it.)
@@ -330,17 +420,22 @@ export function ConnectionProvider({
       .catch((e: unknown) => setError(String(e)));
   }, [probeUrl, running]);
 
-  // A probe through a saved proxy is the freshest word on it: the app keeps
-  // it with the proxy (src-tauri/src/connect.rs, took_probe), and its row
-  // reads it again here.
+  // A probe through a saved place is the freshest word on it: the app keeps what it found with a proxy, and with a
+  // proxy or a group what went through it since the last one (src-tauri/src/connect.rs, took_probe and
+  // credit_usage); the rows read both again here. A connection that ended credited its last bytes: read once more.
   const lastHealthAt = useRef<number>(0);
   const connectedKind = connected?.kind;
   useEffect(() => {
     const h = status?.health;
-    if (!running || !h || connectedKind !== "proxy" || h.checked_at_ms === lastHealthAt.current) return;
+    if (!running || !h || !connectedKind || h.checked_at_ms === lastHealthAt.current) return;
     lastHealthAt.current = h.checked_at_ms;
     void placesStore.refresh().catch(() => {});
   }, [status, running, connectedKind]);
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) void placesStore.refresh().catch(() => {});
+    wasRunning.current = running;
+  }, [running]);
 
   // The relay names a place this window has not seen (made a moment ago in
   // another door, or the browser preview's sample): read the places again.
@@ -397,6 +492,74 @@ export function ConnectionProvider({
     }
   };
 
+  /* ---------- Profiles ---------- */
+  // Another profile: its own settings come into place now, and a connection follows below.
+  const useProfile = (id: string) => {
+    const to = prof.list.find((p) => p.id === id);
+    if (!to || id === prof.active) return;
+    // What was being added or watched belongs to the profile left.
+    adding.close();
+    profiles.use(id);
+    if (Object.keys(to.settings).length) onSettings(to.settings);
+  };
+  // Connected while the profile changes: through the new one's place, or not at all when it has none.
+  const usedProfile = useRef(prof.active);
+  useEffect(() => {
+    if (usedProfile.current === prof.active) return;
+    usedProfile.current = prof.active;
+    if (!profilesOn || !running) return;
+    if (chosen) void start(chosen);
+    else void stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prof.active]);
+  // What the profile in use keeps of its own follows Settings; the moment it changes hands nothing is written.
+  const keptFor = useRef(prof.active);
+  useEffect(() => {
+    if (!profilesOn) return;
+    if (keptFor.current !== prof.active) {
+      keptFor.current = prof.active;
+      return;
+    }
+    profiles.keep(prof.active, ownPart(settings));
+  }, [settings, prof.active, profilesOn]);
+  // The profiles kept in the hproxy.com account too (lib/profileSync.ts): a change made on the site to the profile in
+  // use takes effect here at once.
+  const applyRef = useRef(onSettings);
+  useEffect(() => {
+    applyRef.current = onSettings;
+  });
+  useEffect(() => {
+    if (!profilesOn) return;
+    return startProfileSync((s) => applyRef.current(s));
+  }, [profilesOn]);
+  // The place it connected through last.
+  useEffect(() => {
+    if (!profilesOn || !running || !connected) return;
+    const key = connected.kind === "group" ? `g-${connected.id}` : `p-${connected.id}`;
+    // Only a place of the profile in use: right after a change of profile the old one may still be connected.
+    const now = profiles.snapshot();
+    if (profiles.of(key, now) === now.active) profiles.remember(now.active, key);
+  }, [profilesOn, running, connected]);
+  // The preview's example, once: the sample proxies of a shop in a profile of their own, with only its sites through it.
+  useEffect(() => {
+    if (!ROUND || !profilesOn || prof.seeded || !places.ready) return;
+    const shop = everyProxy.filter((p) => /^(Paris shop|Old Madrid)$/.test(p.name ?? ""));
+    if (!shop.length) return;
+    profiles.seed("Personal", {
+      name: "Business",
+      settings: { ...ownPart(settings), killSwitch: true, routeMode: "only", routeSites: "my-shop.com\nmail.my-shop.com" },
+      places: shop.map((p) => `p-${p.id}`),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profilesOn, prof.seeded, places.ready, everyProxy]);
+  const profileCounts = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const p of prof.list) n[p.id] = 0;
+    for (const p of everyProxy) n[profiles.of(`p-${p.id}`, prof)] = (n[profiles.of(`p-${p.id}`, prof)] ?? 0) + 1;
+    for (const g of everyGroup) n[profiles.of(`g-${g.id}`, prof)] = (n[profiles.of(`g-${g.id}`, prof)] ?? 0) + 1;
+    return n;
+  }, [everyProxy, everyGroup, prof]);
+
   /** A move within the place connected through: New IP, Back, a member
       picked. The connection stays up; only the exit behind it changes. */
   const moveWithin = async (move: () => Promise<ConnectStatus>) => {
@@ -439,8 +602,7 @@ export function ConnectionProvider({
 
   const copy = async () => {
     if (!status?.listen) return;
-    await copyText(status.listen);
-    setCopied(true);
+    setCopied(await copyText(status.listen));
     setTimeout(() => setCopied(false), 1200);
   };
 
@@ -453,6 +615,7 @@ export function ConnectionProvider({
     if (busy === "connecting") return void connectCancel().catch(() => {});
     if (running) return void stop();
     if (chosen) return void start(chosen);
+    if (bigAdd) return addProxies();
     thenConnect.current = true;
     setAddAsked(Date.now());
     setPane("proxies");
@@ -479,6 +642,8 @@ export function ConnectionProvider({
     try {
       const had = new Set(placesStore.snapshot().view.proxies.map((p) => p.id));
       const ids = await placesStore.add(lines);
+      // Added in a profile, they belong to it (one pasted again in another profile moves there).
+      if (profilesOn) profiles.place(ids.map((id) => `p-${id}`), profiles.snapshot().active);
       const left = new Set(lines.map((l) => l.trim()).filter(Boolean)).size - ids.length;
       setPlacesProblem(left > 0 ? noRoom(left) : null);
       if (details && ids.length) await placesStore.describe(ids, details);
@@ -537,6 +702,7 @@ export function ConnectionProvider({
   const makeGroup = async (base: string, lines: string[], details?: Details): Promise<boolean> => {
     try {
       const id = await placesStore.saveGroup({ name: freeGroupName(groups, `${base} ${today()}`), lines, rule: DEFAULT_ROTATION });
+      if (profilesOn) profiles.place([`g-${id}`], profiles.snapshot().active);
       if (details) await placesStore.describeGroup(id, details);
       setPlacesProblem(null);
       // Made after the switch asked for proxies: the group connects, as a list of proxies would.
@@ -555,8 +721,22 @@ export function ConnectionProvider({
       Rejects with the app's words, which the editor shows. */
   const saveGroup = async (input: GroupInput, connect = false) => {
     const id = await placesStore.saveGroup(input);
+    if (profilesOn) profiles.place([`g-${id}`], profiles.snapshot().active);
     setPlacesProblem(null);
     if (connect) void start({ kind: "group", id });
+  };
+  // A group's page adds to it (2026-12-27): pasted lines, a file's, or saved proxies by id. How many came in.
+  const groupAdd = async (id: string, lines: string[], ids: string[]): Promise<number> => {
+    const added = await placesStore.groupAdd(id, lines, ids);
+    setPlacesProblem(null);
+    return added;
+  };
+  // The Proxies page's Make a group (2026-12-26): a group of proxies already saved, in the profile in use. Its id.
+  const groupFrom = async (ids: string[], name: string): Promise<string> => {
+    const id = await placesStore.groupFrom(ids, name);
+    if (profilesOn) profiles.place([`g-${id}`], profiles.snapshot().active);
+    setPlacesProblem(null);
+    return id;
   };
 
 
@@ -566,6 +746,29 @@ export function ConnectionProvider({
       (e: unknown) => setPlacesProblem(String(e)),
     );
   const forgetProxy = (p: ProxyView) => changed(placesStore.forget(p.id));
+
+  const adding = useAdding({
+    proxies: listed,
+    room: MAX_PROXIES - listed.length,
+    waiting: bigAdd && nothingSaved && active && !oneField,
+    page: pageNow,
+    keep: saveProxies,
+    test: (ids) => void testAll(ids),
+    connect: (id) => void start({ kind: "proxy", id }),
+  });
+  const addProxies = () => {
+    if (!bigAdd || (nothingSaved && !BIG_STARTS.has(addLookOf(firstLook)))) {
+      setView("connect");
+      return askQuick();
+    }
+    // K adds in the list on the Proxies page; there Add opens the box, and what is copied waits for one press.
+    const inList = addsInList(addLookOf(firstLook));
+    const where: View = inList ? "proxies" : active ? pageNow : "connect";
+    if (!active || inList) setView(where);
+    if (where === "proxies") setPane("proxies");
+    adding.open(where);
+    if (!inList) adding.paste();
+  };
 
   /** Saved proxies whose last check got no answer; never the one connected through. */
   const dead = listed.filter((x) => x.last && !x.last.ok && !(running && connected?.kind === "proxy" && connected.id === x.id));
@@ -662,8 +865,6 @@ export function ConnectionProvider({
   // lays out the page (Settings, "Connect page"; lib/look.ts CONNECT_DESIGNS).
   const card: ConnectionCardProps = {
     phase,
-    look: settings.connectLook,
-    hub: settings.hubStyle,
     fraud: exitFraud,
     leaks,
     onLeakAction,
@@ -688,7 +889,9 @@ export function ConnectionProvider({
     useSystem,
     setUseSystem: (wholeComputer) => onSettings({ wholeComputer }),
     killSwitch: settings.killSwitch,
-    setKillSwitch: (killSwitch) => onSettings({ killSwitch }),
+    // Off is asked first (KillSwitchAsk.tsx); on needs no question.
+    setKillSwitch: (killSwitch) =>
+      killSwitch ? onSettings({ killSwitch }) : void askKillSwitchOff().then((off) => off && onSettings({ killSwitch: false })),
     canAutomate: support?.kind === "automatic",
     manualWhy: support?.kind === "manual" ? support.why : undefined,
     manualSteps: support?.kind === "manual" ? support.steps : undefined,
@@ -703,6 +906,7 @@ export function ConnectionProvider({
     picked,
     connected,
     running,
+    failing,
     busy: busy !== "",
     goingTo,
     goingToMember,
@@ -740,14 +944,12 @@ export function ConnectionProvider({
     onTestSome: (ids) => void testAll(ids),
     groups,
     onSaveGroup: saveGroup,
+    onGroupFrom: groupFrom,
+    onGroupAdd: groupAdd,
     onForgetGroup: forgetGroup,
     onCheckGroup: checkGroup,
     onCheckLines: checkLines,
     incoming,
-    freeCountry,
-    setFreeCountry,
-    freeSocks5,
-    setFreeSocks5,
   };
   const drag: Connection["drag"] = {
     active: dragActive,
@@ -793,6 +995,41 @@ export function ConnectionProvider({
     saveAsGroup,
     keepLines,
     checkLines,
+    adding,
+    bigAdd,
+    addProxies,
+    stopTesting,
+    usedEverywhere,
+    openSettings: (section, focus) => {
+      openSettingsSection({ id: section, focus });
+      setView("settings");
+    },
+    profiles: {
+      on: profilesOn,
+      list: prof.list,
+      active: prof.active,
+      counts: profileCounts,
+      use: useProfile,
+      create: (name) => {
+        adding.close();
+        profiles.create(name, ownPart(settings));
+      },
+      // Settings' list: a new one beside the others, the one in use stays. Its id.
+      add: (name) => profiles.create(name, ownPart(settings), false),
+      // The list of profiles in Settings; with `add` its New profile form open, the name ready to type.
+      edit: (add = false) => {
+        openSettingsSection({ id: "profiles", focus: add ? "new" : undefined });
+        setView("settings");
+      },
+      rename: profiles.rename,
+      // Removing the one in use puts the next in use, with its settings.
+      remove: (id) => {
+        const heir = prof.list.find((p) => p.id !== id);
+        const inUse = id === prof.active;
+        profiles.remove(id);
+        if (inUse && heir && Object.keys(heir.settings).length) onSettings(heir.settings);
+      },
+    },
   };
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>;
 }

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   DEFAULT_ROTATION,
   ROTATION_HINT,
   aboutWords,
+  capitalized,
   ROTATION_RULES,
   SAVED_SORTS,
   formatAgo,
@@ -20,89 +21,84 @@ import {
   type Verdict,
 } from "../../lib/connect";
 import {
-  capitalized,
-  countryChoices,
-  countWords,
-  ensureFreeCountries,
-  ensureFreeRun,
-  failedRows,
-  freeCountriesState,
-  freeRun,
-  matchCountries,
-  onFreeCountries,
-  onFreeRuns,
-  rowPlace,
-  rowWhere,
-  runWords,
-  testsLeft,
-  workingRows,
-  type CountriesState,
-  type CountryChoice,
-  type FreeRow,
-  type FreeRun,
-} from "../../lib/freeList";
-import {
   dayWords,
   expiryOf,
   freeGroupName,
   lastCheckWords,
   MAX_GROUP_LINES,
-  MAX_NOTE,
   MAX_PROXIES,
-  samePlace,
   todayHere,
   type Details,
   type GroupInput,
   type GroupView,
-  type MemberView,
   type Place,
   type ProxyView,
   type Rule,
 } from "../../lib/places";
 import {
-  copyText,
-  freeCountries,
-  freeList,
-  freeTest,
   importProxyFile,
   isMobile,
-  openExternal,
   placesGroupLines,
-  placesGroupMembers,
   thisDevice,
   type ParsedLine,
 } from "../../lib/tauri";
 import { useBack } from "../../lib/back";
+import { slideIn } from "../../lib/motion";
+import { addLookOf, addsInList, ROUND, SIDE, usePick } from "../../lib/picks";
+import { useCopied } from "../../lib/useCopied";
 import { AddProxies } from "./AddProxies";
+import AddHero from "./AddHero";
+import AddInList from "./AddInList";
+import { useCarefulRemove } from "./RemoveDeadAsk";
+import AddScreen from "./AddScreen";
+import { useConnection } from "./connection";
+import DetailsEditor from "./DetailsEditor";
+import GroupMembers from "./GroupMembers";
+import LongList from "./LongList";
 import { UNDO_MS, type PendingRemove } from "../../lib/undoRemove";
 import { useReadable } from "./lineReading";
 import PasteReview from "./PasteReview";
 import { BlockTitle, Button, ButtonGroup, Dropdown, Flag, Icon, InfoTip, Input, Tag, TextArea, cx } from "../ui";
-import PlaceRow, { RowMenu, type RowMenuItem, type RowState } from "./PlaceRow";
+import { GroupDetail, ProxyDetail } from "./PlaceDetail";
+import PlaceRow, { RowMenu, type RowMenuItem } from "./PlaceRow";
+import { rowProblem, rowState, rowStopped } from "./rowState";
 import { ONE_AT_A_TIME, pastedWhen, pastesOf, pasteTitle, type Paste } from "../../lib/pastes";
 import { PROXIES_ASK, type ProxiesAsk } from "../../lib/proxiesAsk";
 import { numberedNames } from "../../lib/review";
 import { countFeature } from "../../lib/usage";
+import type { Detected } from "../../lib/previewDetect";
+
+/** The round's sample of what detecting a proxy would show (lib/previewDetect.ts, preview only). */
+function useDetect(): ((address: string) => Detected | null) | null {
+  const [fn, setFn] = useState<((address: string) => Detected | null) | null>(null);
+  useEffect(() => {
+    if (!ROUND) return;
+    void import("../../lib/previewDetect").then((m) => setFn(() => m.detectedOf));
+  }, []);
+  return fn;
+}
 
 /* WHERE TO, read like a VPN's location list (the Proxies page since
    2026-09-30; ProxiesPage.tsx draws the tabs).
 
-   Three kinds of place, one tab each:
+   Two kinds of place, one tab each:
      My proxies  the lines you bought, saved on this computer; paste one and
                  it is read and checked the moment it is complete.
      Groups      named groups of proxies the relay rotates through by a rule
                  you pick: connecting to one is one click.
-     Free        an extra: public proxies by country, the fastest first, each
-                 tested from here before it can be picked.
 
    The proxies and groups are the app's (src-tauri/src/places.rs): every row
    here is drawn from a view without passwords and names its place by id.
 
    Every row is a PlaceRow: a click connects, or moves you there while
    connected, the way proxy connectors and VPN apps work. The rest of a
-   row's actions are behind its ⋯. */
+   row's actions are behind its ⋯.
 
-export type DestTab = "proxies" | "groups" | "free";
+   With `split` the list stands beside everything about one place
+   (PlaceDetail.tsx): a click shows a place there, and its actions are
+   there instead of behind a ⋯. */
+
+export type DestTab = "proxies" | "groups";
 
 /** What a group is, for the "i" on Groups. */
 const GROUPS_INFO = (
@@ -126,6 +122,8 @@ export type LineState = {
 export type DestinationsProps = {
   /** The Proxies page draws its own tabs above the list (ProxiesPage.tsx). */
   hideHeader?: boolean;
+  /** The list on the left, everything about the one picked on the right (PlaceDetail.tsx). */
+  split?: boolean;
   tab: DestTab;
   setTab: (t: DestTab) => void;
   /** The place the switch connects to. */
@@ -133,6 +131,8 @@ export type DestinationsProps = {
   /** What the relay goes through now, whoever started it. */
   connected: Place | null;
   running: boolean;
+  /** Connected, and the place stopped answering. */
+  failing: boolean;
   busy: boolean;
   /** The place a connect is under way to, while it is. */
   goingTo: Place | null;
@@ -201,18 +201,16 @@ export type DestinationsProps = {
   /** Save a group (and pick it); with `connect`, connect through it at once.
       Rejects with the words to show, and the editor stays open. */
   onSaveGroup: (g: GroupInput, connect?: boolean) => Promise<void>;
+  /** A new group out of saved proxies (the Proxies page's Make a group); its id. */
+  onGroupFrom: (ids: string[], name: string) => Promise<string>;
+  /** More proxies for a group: lines, and saved proxies by id (a group's page). How many came in. */
+  onGroupAdd: (id: string, lines: string[], ids: string[]) => Promise<number>;
   onForgetGroup: (g: GroupView) => void;
   /** Every member of a group in the Checker. */
   onCheckGroup: (g: GroupView) => void;
   /** Lines in the Checker (the group editor's "Check them first"). */
   onCheckLines: (lines: string[]) => void;
 
-  /** The Free tab's country ("" anywhere) and protocol: what its list shows.
-      Choosing them picks nothing; a row does. */
-  freeCountry: string;
-  setFreeCountry: (code: string) => void;
-  freeSocks5: boolean;
-  setFreeSocks5: (v: boolean) => void;
   /** Text pasted or dropped anywhere on the page: a drop joins what is in Add's box (2026-10-22);
       a pasted list opens its test, one pasted proxy goes into the box. */
   incoming: Incoming | null;
@@ -225,7 +223,6 @@ export default function Destinations(p: DestinationsProps) {
   const tabs = [
     ["proxies", `My proxies${p.proxies.length ? ` ${p.proxies.length}` : ""}`],
     ["groups", `Groups${p.groups.length ? ` ${p.groups.length}` : ""}`],
-    ["free", "Free"],
   ] as const;
   return (
     // On the Proxies page (its own parts above it) the list stands on the page itself: less boxy (2026-10-12).
@@ -238,21 +235,8 @@ export default function Destinations(p: DestinationsProps) {
       )}
       {p.tab === "proxies" && <ProxiesPane {...p} />}
       {p.tab === "groups" && <GroupsPane {...p} />}
-      {p.tab === "free" && <FreePane {...p} />}
     </div>
   );
-}
-
-/** A place's row state: connected through it, connecting to it, or neither. */
-export function rowState(place: Place, p: Pick<DestinationsProps, "running" | "connected" | "goingTo">): RowState {
-  if (p.running && samePlace(place, p.connected)) return "connected";
-  if (samePlace(place, p.goingTo)) return "connecting";
-  return "idle";
-}
-
-/** Why the last connect through this place failed, if it was this place. */
-export function rowProblem(place: Place, p: Pick<DestinationsProps, "problem">): string | null {
-  return p.problem && samePlace(p.problem.place, place) ? capitalized(p.problem.words) : null;
 }
 
 /** Until the places are read, and whatever there is to say about them. */
@@ -291,6 +275,8 @@ function keepSort(s: SavedSort) {
    every line is read by the engine and accepted in one click. A file, dropped
    or chosen, joins what is in the box. */
 function ProxiesPane(p: DestinationsProps) {
+  const { adding: screen, bigAdd, stopTesting } = useConnection();
+  const addLook = addLookOf(usePick("first"));
   const [pasted, setPasted] = useState<string[] | null>(null);
   // The saved proxy whose name, expiry and note are open, by id.
   const [describing, setDescribing] = useState<string | null>(null);
@@ -337,6 +323,11 @@ function ProxiesPane(p: DestinationsProps) {
   // A paste folded away, by its key; the paste whose name, expiry and note are open.
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const [describingPaste, setDescribingPaste] = useState<string | null>(null);
+  // The proxy shown beside the list, by its id: the one connected through until another is picked.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const step = useStep();
+  // Which row's address was copied last, and whether it reached the clipboard.
+  const copied = useCopied();
   const empty = p.ready && p.proxies.length === 0;
   const takePaste = (text: string): boolean => {
     const lines = [...new Set(listLines(text))];
@@ -365,11 +356,18 @@ function ProxiesPane(p: DestinationsProps) {
   }, [p.dragging]);
   // The page's top-right Add and Paste what I copied (ProxiesPage.tsx, lib/proxiesAsk.ts).
   const asks = useRef({ paste: () => {}, add: () => {} });
+  const big = useRef({ on: bigAdd, screen });
+  big.current = { on: bigAdd, screen };
   useEffect(() => {
     const hear = (e: Event) => {
       const what = (e as CustomEvent<ProxiesAsk>).detail;
+      if (big.current.on && (what === "paste" || what === "add")) {
+        big.current.screen.open("proxies");
+        if (what === "paste") big.current.screen.paste();
+        return;
+      }
       if (what === "paste") asks.current.paste();
-      else asks.current.add();
+      else if (what === "add") asks.current.add();
     };
     window.addEventListener(PROXIES_ASK, hear);
     return () => window.removeEventListener(PROXIES_ASK, hear);
@@ -417,6 +415,16 @@ function ProxiesPane(p: DestinationsProps) {
     add: openAdd,
   };
 
+  // K adds in the list itself (AddInList.tsx), above the rows: opened here, watching a list added here, or with
+  // nothing saved yet.
+  const inList = bigAdd && addsInList(addLook);
+  const adder = inList && screen.page === "proxies" && (empty || screen.on === "proxies" || screen.batch?.on === "proxies") ? <AddInList first={empty} /> : null;
+  // The one big screen (AddScreen.tsx): opened here, watching a list added here, or with nothing saved yet.
+  if (bigAdd && !inList && (empty || screen.on === "proxies" || screen.batch?.on === "proxies")) {
+    if (screen.page !== "proxies") return null;
+    return addLook === "H" || addLook === "J" ? <AddHero page="proxies" first={empty} /> : <AddScreen page="proxies" first={empty} />;
+  }
+
   if (pasted) {
     // Once they are kept, what the box sent leaves it, and Add closes, unless something was
     // dropped into its box meanwhile.
@@ -459,139 +467,214 @@ function ProxiesPane(p: DestinationsProps) {
     p.onRemoveMany(tickedShown.map((s) => s.id));
     stopSelecting();
   };
+  const inUse = p.running && p.connected?.kind === "proxy" ? p.connected.id : null;
+  const beside = p.split ? (shown.find((s) => s.id === (pickedId ?? inUse)) ?? shown[0] ?? null) : null;
   const rowOf = (s: ProxyView) => (
     <ProxyRow
       key={s.id}
       s={s}
       p={p}
-      describing={describing === s.id}
+      describing={!p.split && describing === s.id}
       setDescribing={setDescribing}
+      copied={copied}
+      pick={
+        p.split
+          ? {
+              on: beside?.id === s.id,
+              onPick: () => {
+                setPickedId(s.id);
+                setDescribing(null);
+                step.enter();
+              },
+            }
+          : undefined
+      }
       select={selecting ? { on: ticked.has(s.id), onToggle: () => tick([s.id], !ticked.has(s.id)) } : undefined}
     />
   );
 
+  const bar = selecting ? (
+    <div className="ux-listbar is-selecting" role="toolbar" aria-label="Selected proxies">
+      <span className="grow ux-selectcount">
+        {tickedShown.length ? `${spacedN(tickedShown.length)} selected` : "Tick the ones to delete, or a whole paste at its name"}
+      </span>
+      <Button variant="text" onClick={() => tick(shown.map((s) => s.id), !allTicked)}>
+        {allTicked ? "Untick all" : "Select all"}
+      </Button>
+      <Button variant="danger" disabled={!tickedShown.length} onClick={deleteTicked} title="Restore stays for 5 seconds after">
+        <Icon.trash className="h-4 w-4" />
+        {tickedShown.length ? `Delete ${spacedN(tickedShown.length)}` : "Delete"}
+      </Button>
+      <Button variant="text" onClick={stopSelecting} title="Done (Escape)">
+        Cancel
+      </Button>
+    </div>
+  ) : (
+    <div className="ux-listbar" data-split={p.split ? "" : undefined}>
+      <span className="grow">
+        <Input
+          icon="search"
+          value={typed}
+          onChange={(v) => {
+            setTyped(v);
+            if (v.trim()) countFeature("search");
+          }}
+          placeholder="Search by name, address or place"
+          label="Search your proxies"
+        />
+      </span>
+      <Dropdown label={sortName} items={SAVED_SORTS.map(([s, name]) => ({ label: name, onClick: () => setSort(s) }))} />
+      <Button variant="text" disabled={!!p.testing} onClick={p.onTestAll} title="Check every saved proxy again">
+        <Icon.refresh className="h-4 w-4" />
+        {p.testing ? `Testing ${spacedN(p.testing.done)} of ${spacedN(p.testing.total)}` : "Test all"}
+      </Button>
+      {p.testing ? (
+        <Button variant="text" onClick={stopTesting} title="The ones already tested keep their answers">
+          Stop
+        </Button>
+      ) : (
+        <Button variant="text" onClick={() => setSelecting(true)} title="Tick several and delete them at once">
+          <Icon.check className="h-4 w-4" />
+          Select
+        </Button>
+      )}
+    </div>
+  );
+  /* Adding: the box to type or paste into, a file beside it (AddProxies.tsx), the whole page
+     for it; the page's top right opens it and pastes (ProxiesPage.tsx). */
+  const box = !inList && (adding || empty) && (
+    <AddProxies
+      asked={empty ? p.asked : 0}
+      problem={problem}
+      text={boxText}
+      setText={setBoxText}
+      boxRef={boxRef}
+      onUpload={uploadList}
+      onAdd={addFromBox}
+      onClose={empty ? undefined : () => setAdding(false)}
+      dragging={!!p.dragging}
+    />
+  );
+  // The one whose name is being typed on its row stays drawn (LongList.tsx).
+  const holdIn = (list: ProxyView[]) => (describing && !p.split ? list.findIndex((s) => s.id === describing) : -1);
+  const rows = !listShown ? null : shown.length === 0 ? (
+    <p className="px-1 text-[13.5px] font-medium text-ink-mute">None of your proxies matches &ldquo;{typed.trim()}&rdquo;.</p>
+  ) : !sectioned ? (
+    <LongList label="Your proxies" items={shown} row={rowOf} hold={holdIn(shown)} />
+  ) : (
+    <div className="ux-pastes">
+      {pastes.map((paste) => {
+        const ids = paste.proxies.map((x) => x.id);
+        // A search opens every paste: what it found is never folded away.
+        const open = !folded.has(paste.key) || !!typed.trim();
+        const toggleFold = () =>
+          setFolded((was) => {
+            const next = new Set(was);
+            if (next.has(paste.key)) next.delete(paste.key);
+            else next.add(paste.key);
+            return next;
+          });
+        const all = ids.every((id) => ticked.has(id));
+        return (
+          <section key={paste.key} className="ux-paste" aria-label={pasteTitle(paste, p.now)}>
+            <PasteHead
+              paste={paste}
+              p={p}
+              open={open}
+              onFold={toggleFold}
+              select={selecting ? { on: all, onToggle: () => tick(ids, !all) } : undefined}
+              onDescribe={() => setDescribingPaste(paste.key)}
+            />
+            {describingPaste === paste.key && (
+              <DetailsEditor
+                name={paste.name}
+                expires={sameOf(paste.proxies.map((x) => x.expires))}
+                note={sameOf(paste.proxies.map((x) => x.note))}
+                nameHint={`One name for all ${spacedN(ids.length)}, numbered, like "Shop account"`}
+                onSave={async (d) => {
+                  const name = (d.name ?? "").trim();
+                  if (name !== paste.name) p.onNameMany(ids, name ? numberedNames(name, ids.length) : ids.map(() => ""));
+                  return p.onDescribe(ids, { expires: d.expires, note: d.note });
+                }}
+                onDone={() => setDescribingPaste(null)}
+              />
+            )}
+            {open && <LongList label={pasteTitle(paste, p.now)} items={paste.proxies} row={rowOf} hold={holdIn(paste.proxies)} />}
+          </section>
+        );
+      })}
+    </div>
+  );
+  const kept = listShown && <p className="ux-keptnote px-1 text-[12.5px] font-medium text-ink-mute">Kept on {thisDevice()} only.</p>;
+
+  if (p.split && listShown) {
+    return (
+      <>
+        <PlacesNote p={p} what="proxies" />
+        {adder}
+        <div className="px-split" ref={step.ref} data-open={step.open || undefined}>
+          <StepBack step={step} to="My proxies" />
+          <div className="px-list">
+            {bar}
+            <DeadLine p={p} />
+            {rows}
+            {kept}
+          </div>
+          {beside && (
+            <ProxyDetail s={beside} p={p} editing={describing === beside.id} setEditing={(on) => setDescribing(on ? beside.id : null)} onRemoved={step.leave} />
+          )}
+        </div>
+        <RestoreBar p={p} />
+      </>
+    );
+  }
   return (
     <>
       <PlacesNote p={p} what="proxies" />
-      {listShown &&
-        (selecting ? (
-          <div className="ux-listbar is-selecting" role="toolbar" aria-label="Selected proxies">
-            <span className="grow ux-selectcount">
-              {tickedShown.length ? `${spacedN(tickedShown.length)} selected` : "Tick the ones to delete, or a whole paste at its name"}
-            </span>
-            <Button variant="text" onClick={() => tick(shown.map((s) => s.id), !allTicked)}>
-              {allTicked ? "Untick all" : "Select all"}
-            </Button>
-            <Button variant="danger" disabled={!tickedShown.length} onClick={deleteTicked} title="Restore stays for 5 seconds after">
-              <Icon.trash className="h-4 w-4" />
-              {tickedShown.length ? `Delete ${spacedN(tickedShown.length)}` : "Delete"}
-            </Button>
-            <Button variant="text" onClick={stopSelecting} title="Done (Escape)">
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <div className="ux-listbar">
-            <span className="grow">
-              <Input
-                icon="search"
-                value={typed}
-                onChange={(v) => {
-                  setTyped(v);
-                  if (v.trim()) countFeature("search");
-                }}
-                placeholder="Search by name, address or place"
-                label="Search your proxies"
-              />
-            </span>
-            <Dropdown label={sortName} items={SAVED_SORTS.map(([s, name]) => ({ label: name, onClick: () => setSort(s) }))} />
-            <Button variant="text" disabled={!!p.testing} onClick={p.onTestAll} title="Check every saved proxy again">
-              <Icon.refresh className="h-4 w-4" />
-              {p.testing ? `Testing ${p.testing.done} of ${p.testing.total}` : "Test all"}
-            </Button>
-            <Button variant="text" onClick={() => setSelecting(true)} title="Tick several and delete them at once">
-              <Icon.check className="h-4 w-4" />
-              Select
-            </Button>
-          </div>
-        ))}
-
+      {listShown && bar}
       {listShown && <DeadLine p={p} />}
-
-      {/* Adding: the box to type or paste into, a file beside it (AddProxies.tsx), the whole page
-          for it; the page's top right opens it and pastes (ProxiesPage.tsx). */}
-      {(adding || empty) && (
-        <AddProxies
-          asked={empty ? p.asked : 0}
-          problem={problem}
-          text={boxText}
-          setText={setBoxText}
-          boxRef={boxRef}
-          onUpload={uploadList}
-          onAdd={addFromBox}
-          onClose={empty ? undefined : () => setAdding(false)}
-          dragging={!!p.dragging}
-        />
-      )}
-
-      {!listShown ? null : shown.length === 0 ? (
-        <p className="px-1 text-[13.5px] font-medium text-ink-mute">None of your proxies matches &ldquo;{typed.trim()}&rdquo;.</p>
-      ) : !sectioned ? (
-        <div className="ux-places" role="list" aria-label="Your proxies">
-          {shown.map(rowOf)}
-        </div>
-      ) : (
-        <div className="ux-pastes">
-          {pastes.map((paste) => {
-            const ids = paste.proxies.map((x) => x.id);
-            // A search opens every paste: what it found is never folded away.
-            const open = !folded.has(paste.key) || !!typed.trim();
-            const toggleFold = () =>
-              setFolded((was) => {
-                const next = new Set(was);
-                if (next.has(paste.key)) next.delete(paste.key);
-                else next.add(paste.key);
-                return next;
-              });
-            const all = ids.every((id) => ticked.has(id));
-            return (
-              <section key={paste.key} className="ux-paste" aria-label={pasteTitle(paste, p.now)}>
-                <PasteHead
-                  paste={paste}
-                  p={p}
-                  open={open}
-                  onFold={toggleFold}
-                  select={selecting ? { on: all, onToggle: () => tick(ids, !all) } : undefined}
-                  onDescribe={() => setDescribingPaste(paste.key)}
-                />
-                {describingPaste === paste.key && (
-                  <DetailsEditor
-                    name={paste.name}
-                    expires={sameOf(paste.proxies.map((x) => x.expires))}
-                    note={sameOf(paste.proxies.map((x) => x.note))}
-                    nameHint={`One name for all ${spacedN(ids.length)}, numbered, like "Shop account"`}
-                    onSave={async (d) => {
-                      const name = (d.name ?? "").trim();
-                      if (name !== paste.name) p.onNameMany(ids, name ? numberedNames(name, ids.length) : ids.map(() => ""));
-                      return p.onDescribe(ids, { expires: d.expires, note: d.note });
-                    }}
-                    onDone={() => setDescribingPaste(null)}
-                  />
-                )}
-                {open && (
-                  <div className="ux-places" role="list" aria-label={pasteTitle(paste, p.now)}>
-                    {paste.proxies.map(rowOf)}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-
-      {listShown && <p className="px-1 text-[12.5px] font-medium text-ink-mute">Kept on {thisDevice()} only.</p>}
+      {adder}
+      {box}
+      {rows}
+      {kept}
       <RestoreBar p={p} />
     </>
+  );
+}
+
+/** In a window too narrow for the list and the one picked beside it, the one is a step deeper: a press goes in, the
+    arrow or Escape comes back (styles/fit.css shows one of the two). With room for both it changes nothing. */
+function useStep() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  /** One column: the two follow each other. Off screen (another page shows) it is neither. */
+  const narrow = () => {
+    const el = ref.current;
+    return !!el && el.offsetParent !== null && getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length === 1;
+  };
+  const move = (to: boolean) => {
+    const moves = narrow();
+    setOpen(to);
+    if (moves) requestAnimationFrame(() => slideIn(ref.current, to ? "right" : "left"));
+  };
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && narrow()) move(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [open]);
+  return { ref, open, enter: () => move(true), leave: () => move(false) };
+}
+
+function StepBack({ step, to }: { step: ReturnType<typeof useStep>; to: string }) {
+  if (!step.open) return null;
+  return (
+    <button type="button" className="pd-back" onClick={step.leave}>
+      <Icon.arrowLeft />
+      {to}
+    </button>
   );
 }
 
@@ -645,13 +728,43 @@ function PasteHead({
 }
 
 /** The ones whose last check got no answer, and one press to take them out; Restore follows
-    (2026-10-18). Hidden while Test all runs: the answers are still coming. */
+    (2026-10-18). Hidden while Test all runs: the answers are still coming. The sidebar frame takes them out the careful
+    way (since 2026-12-22, RemoveDeadAsk.tsx): Test again, or Remove… which asks first and takes out only the ones that
+    still don't answer on one more test. */
 function DeadLine({ p }: { p: DestinationsProps }) {
+  const careful = useCarefulRemove(p);
   const n = p.dead.length;
+  if (SIDE) {
+    if (careful.checking)
+      return (
+        <div className="ux-deadline" role="status">
+          <span>
+            <i className="ux-spin" aria-hidden="true" />
+            {careful.checking === 1 ? "Testing it again…" : `Testing ${spacedN(careful.checking)} again…`}
+          </span>
+        </div>
+      );
+    if ((!n || p.testing) && !careful.said) return null;
+    return (
+      <div className="ux-deadline" role="status">
+        <span>{careful.said ?? (n === 1 ? "1 doesn't answer right now" : `${spacedN(n)} don't answer right now`)}</span>
+        {n > 0 && !p.testing && (
+          <>
+            <button type="button" className="ux-deadline-again" onClick={() => careful.again(p.dead)}>
+              Test again
+            </button>
+            <button type="button" className="ux-deadline-remove" onClick={() => void careful.remove(p.dead)}>
+              Remove…
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
   if (!n || p.testing) return null;
   return (
     <div className="ux-deadline" role="status">
-      <span>{n === 1 ? "1 doesn't work right now" : `${n} don't work right now`}</span>
+      <span>{n === 1 ? "1 doesn't work right now" : `${spacedN(n)} don't work right now`}</span>
       <button type="button" className="ux-deadline-remove" onClick={p.onRemoveDead}>
         {n === 1 ? "Remove it" : "Remove them"}
       </button>
@@ -666,7 +779,7 @@ function RestoreBar({ p }: { p: DestinationsProps }) {
   if (!r) return null;
   return (
     <div key={r.at} className="ux-restore" role="status">
-      <span>{r.ids.length === 1 ? "1 proxy removed" : `${r.ids.length} proxies removed`}</span>
+      <span>{r.ids.length === 1 ? "1 proxy removed" : `${spacedN(r.ids.length)} proxies removed`}</span>
       <button type="button" className="ux-restore-btn" onClick={p.onRestore}>
         Restore
       </button>
@@ -768,18 +881,29 @@ function ProxyRow({
   p,
   describing,
   setDescribing,
+  copied,
+  pick,
   select,
 }: {
   s: ProxyView;
   p: DestinationsProps;
   describing: boolean;
   setDescribing: (id: string | null) => void;
+  /** Whether this row's address was the one copied last: the row says so. */
+  copied: ReturnType<typeof useCopied>;
+  /** Shown beside the list: whether this is the one, and a click that makes it so. */
+  pick?: { on: boolean; onPick: () => void };
   /** Select is on: its tick, and a click ticks it. */
   select?: { on: boolean; onToggle: () => void };
 }) {
   const place: Place = { kind: "proxy", id: s.id };
   const title = proxyTitle(s);
   const said = lastCheckWords(s.last);
+  const detect = useDetect();
+  const [open, setOpen] = useState(false);
+  const det = detect ? detect(s.address) : null;
+  const scheme = s.scheme ? s.scheme.toUpperCase().replace("SOCKS5H", "SOCKS5") : s.last?.way ? s.last.way.toUpperCase() : null;
+  const what = ROUND ? [scheme, det?.kind, det?.network].filter(Boolean).join(" · ") : "";
   const status = !s.last ? (
     "Not checked yet"
   ) : said ? (
@@ -789,14 +913,15 @@ function ProxyRow({
   );
   // What the line is (a session in California); else, under a name, its address.
   const about = aboutWords(s.about);
-  const what = about || (s.name ? s.address : "");
+  const shown = about || (s.name ? s.address : "");
   const note = firstLine(s.note);
   const sub = (
     <>
-      {what && <span className={about ? undefined : "num"}>{what}</span>}
-      {what && status && " · "}
+      {shown && <span className={about ? undefined : "num"}>{shown}</span>}
+      {shown && status && " · "}
       {status}
       {note && ` · ${note}`}
+      {what && <span className="pr-what">{what}</span>}
     </>
   );
   const cc = s.last?.cc ?? s.about?.country?.toLowerCase();
@@ -816,14 +941,19 @@ function ProxyRow({
       sub={sub}
       ms={s.last?.ok ? (s.last.latencyMs ?? null) : null}
       checking={p.checkingIds.has(s.id)}
-      tag={expiryTag(s.expires)}
+      tag={pick ? soonTag(s.expires) : expiryTag(s.expires)}
       state={rowState(place, p)}
+      stopped={rowStopped(place, p)}
       running={p.running}
       busy={p.busy}
       problem={rowProblem(place, p)}
       tooltip={s.note ? `${tooltip}\n${s.note}` : tooltip}
       onConnect={() => p.onConnect(place)}
       select={select}
+      pick={select ? undefined : pick}
+      rowKind="proxy"
+      aside={copied.did(s.id) === "yes" ? "Address copied" : copied.did(s.id) === "no" ? "Not copied" : undefined}
+      expand={ROUND && !select && !pick ? { open, onToggle: () => setOpen((o) => !o), label: "Everything about it" } : undefined}
       below={
         describing ? (
           <DetailsEditor
@@ -836,13 +966,44 @@ function ProxyRow({
           />
         ) : undefined
       }
-      menu={[
-        { label: "Name, expiry and note", onClick: () => setDescribing(s.id) },
-        { label: "Check again", onClick: () => p.onCheckOne(s) },
-        { label: "Copy address", onClick: () => void copyText(s.address) },
-        { label: `Remove from ${thisDevice()}`, onClick: () => p.onForget(s), danger: true },
-      ]}
-    />
+      menu={
+        pick
+          ? undefined
+          : [
+              { label: "Name, expiry and note", onClick: () => setDescribing(s.id) },
+              { label: "Check again", onClick: () => p.onCheckOne(s) },
+              { label: "Copy address", onClick: () => copied.copy(s.id, s.address) },
+              { label: `Remove from ${thisDevice()}`, onClick: () => p.onForget(s), danger: true },
+            ]
+      }
+    >
+      {ROUND && (
+        <div className="pr-open">
+          <p className="pr-open-what">
+            {[scheme, det?.kind, det?.network, s.last?.place ? `comes out in ${s.last.place}` : null, s.uses ? `used ${s.uses === 1 ? "once" : `${s.uses} times`}` : "not used yet"]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          <div className="pr-open-do">
+            <button type="button" className="is-main" onClick={() => p.onConnect(place)}>
+              {p.running ? "Switch here" : "Connect"}
+            </button>
+            <button type="button" onClick={() => copied.copy(s.id, s.address)}>
+              {copied.word(s.id, "Copy address")}
+            </button>
+            <button type="button" onClick={() => p.onCheckOne(s)}>
+              Check again
+            </button>
+            <button type="button" onClick={() => setDescribing(s.id)}>
+              Name and note
+            </button>
+            <button type="button" className="is-danger" onClick={() => p.onForget(s)}>
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
+    </PlaceRow>
   );
 }
 
@@ -861,92 +1022,8 @@ function expiryTag(expires: string | undefined): ReactNode {
   );
 }
 
-/* What a person says about one of their places, under its row: a name, the
-   day it expires and a note (a group keeps its name when the field is
-   emptied). Save or Enter keeps them, Escape or Cancel leaves them as they
-   were; a date that is not a day says so and the editor stays open. */
-function DetailsEditor({
-  name,
-  expires,
-  note,
-  nameHint,
-  keepsName = false,
-  onSave,
-  onDone,
-}: {
-  name: string;
-  expires?: string;
-  note?: string;
-  nameHint: string;
-  keepsName?: boolean;
-  /** The words of why it was not kept, or null. */
-  onSave: (d: Details) => Promise<string | null>;
-  onDone: () => void;
-}) {
-  const [title, setTitle] = useState(name);
-  const [day, setDay] = useState(expires ?? "");
-  const [text, setText] = useState(note ?? "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const first = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    first.current?.focus();
-    first.current?.select();
-  }, []);
-  const save = async () => {
-    if (saving) return;
-    setSaving(true);
-    const why = await onSave({ name: keepsName && !title.trim() ? undefined : title, expires: day, note: text });
-    setSaving(false);
-    if (why) setProblem(why);
-    else onDone();
-  };
-  const keys = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      void save();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      onDone();
-    }
-  };
-  const left = expiryOf(day || undefined);
-  return (
-    <div className="flex flex-col gap-3 px-2 pb-2 pt-1">
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_190px]">
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="px-1 text-[12.5px] font-semibold text-ink-mute">Name</span>
-          <Input inputRef={first} value={title} onChange={setTitle} placeholder={nameHint} label="Name" onKeyDown={keys} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="px-1 text-[12.5px] font-semibold text-ink-mute">
-            Expires on{left ? ` · ${left.words}` : ""}
-          </span>
-          <Input type="date" value={day} onChange={setDay} label="Expires on" onKeyDown={keys} />
-        </label>
-      </div>
-      <label className="flex flex-col gap-1">
-        <span className="px-1 text-[12.5px] font-semibold text-ink-mute">Note</span>
-        <Input value={text} onChange={setText} placeholder="Where it is from, what it is for" label="Note" onKeyDown={keys} />
-      </label>
-      {problem && <p className="px-1 text-[13px] font-semibold text-danger">{problem}</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="solid" disabled={saving} onClick={() => void save()}>
-          Save
-        </Button>
-        <Button size="sm" variant="text" onClick={onDone}>
-          Cancel
-        </Button>
-        {day && (
-          <Button size="sm" variant="text" onClick={() => setDay("")} title="It does not expire">
-            No end date
-          </Button>
-        )}
-        {text.length > MAX_NOTE && <span className="text-[12.5px] font-semibold text-warn">The first {MAX_NOTE} characters are kept.</span>}
-      </div>
-    </div>
-  );
-}
+/** The same beside the detail, which says every last day: a row only warns, in the last three days and after. */
+const soonTag = (expires: string | undefined): ReactNode => (expiryOf(expires)?.tone === "quiet" ? undefined : expiryTag(expires));
 
 /* ── Groups ─────────────────────────────────────────────────────────────── */
 
@@ -979,6 +1056,21 @@ function GroupsPane(p: DestinationsProps) {
         if (t.trim()) setDraft({ text: t, at: Date.now() });
       })
       .catch(() => setEditing("new"));
+  // The group shown beside the list, by id: the one connected through until another is picked.
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const step = useStep();
+  // The page's top-right New group and Paste what I copied (ProxiesPage.tsx, lib/proxiesAsk.ts).
+  const asks = useRef({ group: () => {}, paste: () => {} });
+  asks.current = { group: () => setEditing("new"), paste: pasteNew };
+  useEffect(() => {
+    const hear = (e: Event) => {
+      const what = (e as CustomEvent<ProxiesAsk>).detail;
+      if (what === "group") asks.current.group();
+      else if (what === "paste-group") asks.current.paste();
+    };
+    window.addEventListener(PROXIES_ASK, hear);
+    return () => window.removeEventListener(PROXIES_ASK, hear);
+  }, []);
 
   if (editing) {
     const close = () => {
@@ -997,6 +1089,63 @@ function GroupsPane(p: DestinationsProps) {
         }}
         onCheck={p.onCheckLines}
       />
+    );
+  }
+
+  if (p.split && p.groups.length > 0) {
+    const inUse = p.running && p.connected?.kind === "group" ? p.connected.id : null;
+    const beside = p.groups.find((g) => g.id === (pickedId ?? inUse)) ?? p.groups[0];
+    return (
+      <>
+        <PlacesNote p={p} what="groups" />
+        <div className="px-split" ref={step.ref} data-open={step.open || undefined}>
+          <StepBack step={step} to="Groups" />
+          <div className="px-list">
+            <div className="ux-places" role="list" aria-label="Your groups">
+              {p.groups.map((g) => {
+                const place: Place = { kind: "group", id: g.id };
+                return (
+                  <PlaceRow
+                    key={g.id}
+                    lead={<Icon.layers />}
+                    name={g.name}
+                    sub={groupWords(g)}
+                    tag={soonTag(g.expires)}
+                    tooltip={g.note || undefined}
+                    state={rowState(place, p)}
+                    stopped={rowStopped(place, p)}
+                    running={p.running}
+                    busy={p.busy}
+                    problem={rowProblem(place, p)}
+                    onConnect={() => p.onConnect(place)}
+                    pick={{
+                      on: beside.id === g.id,
+                      onPick: () => {
+                        setPickedId(g.id);
+                        setDescribing(null);
+                        step.enter();
+                      },
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <p className="px-aside">
+              What a group is
+              <InfoTip label="groups">{GROUPS_INFO}</InfoTip>
+            </p>
+          </div>
+          <GroupDetail
+            key={beside.id}
+            g={beside}
+            p={p}
+            onEdit={() => setEditing(beside)}
+            editing={describing === beside.id}
+            setEditing={(on) => setDescribing(on ? beside.id : null)}
+            onRemoved={step.leave}
+          />
+        </div>
+      </>
     );
   }
 
@@ -1095,6 +1244,7 @@ function GroupsPane(p: DestinationsProps) {
                   ) : undefined
                 }
                 state={rowState(place, p)}
+                stopped={rowStopped(place, p)}
                 running={p.running}
                 busy={p.busy}
                 problem={rowProblem(place, p)}
@@ -1121,68 +1271,7 @@ function GroupsPane(p: DestinationsProps) {
   );
 }
 
-/** How many members a group shows at a time. */
-const MEMBERS_AT_ONCE = 100;
-
-/* A group's members, opened from its row: a provider hands out residential
-   sessions a hundred at a time, and this is where a person moves between
-   them. They are read a hundred at a time, from the app, without passwords.
-   A click makes one the proxy in use: within the connection when it runs
-   through this group, else the group connects starting on it. A session
-   shows as its session, the way My proxies shows one. */
-function GroupMembers({ g, p }: { g: GroupView; p: DestinationsProps }) {
-  const [members, setMembers] = useState<MemberView[]>([]);
-  const [reading, setReading] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const read = (from: number) => {
-    setReading(true);
-    void placesGroupMembers(g.id, from, MEMBERS_AT_ONCE)
-      .then((more) => setMembers((had) => [...had.slice(0, from), ...more]))
-      .catch((e: unknown) => setProblem(capitalized(String(e))))
-      .finally(() => setReading(false));
-  };
-  // Read when opened (an edit closes the list, so it opens fresh after one),
-  // and again should the group change size while open.
-  useEffect(() => {
-    setMembers([]);
-    setProblem(null);
-    read(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [g.id, g.size]);
-  const place: Place = { kind: "group", id: g.id };
-  const through = p.running && samePlace(p.connected, place);
-  const going = samePlace(p.goingTo, place) || through;
-  return (
-    <div className="flex flex-col gap-2">
-      {problem && <p className="px-1 text-[13px] font-semibold text-danger">{problem}</p>}
-      <div className="ux-places" role="list" aria-label={`The proxies of ${g.name}`}>
-        {members.map((m) => {
-          const cc = m.about?.country?.toLowerCase();
-          return (
-            <PlaceRow
-              key={m.index}
-              lead={cc ? <Flag cc={cc} /> : <Icon.globe />}
-              name={proxyTitle(m)}
-              mono={!m.about?.session}
-              sub={[`#${spacedN(m.index + 1)}`, aboutWords(m.about) || (m.user ? `login ${m.user}` : "no login")].join(" · ")}
-              state={through && p.memberInUse === m.index ? "connected" : going && p.goingToMember === m.index ? "connecting" : "idle"}
-              running={p.running}
-              busy={p.busy}
-              onConnect={() => p.onConnectMember(g.id, m.index)}
-            />
-          );
-        })}
-      </div>
-      {members.length < g.size && (
-        <button type="button" className="ux-link self-start" disabled={reading} onClick={() => read(members.length)}>
-          {reading ? "Reading…" : `Show ${spacedN(Math.min(MEMBERS_AT_ONCE, g.size - members.length))} more of ${spacedN(g.size)}`}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function GroupEditor({
+export function GroupEditor({
   group,
   draft,
   defaultName,
@@ -1278,7 +1367,7 @@ function GroupEditor({
   const empty = loaded && !text.trim();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="ux-groupedit flex flex-col gap-4">
       <BlockTitle
         name={group ? `Edit "${group.name}"` : "New group"}
         value={
@@ -1368,293 +1457,29 @@ function GroupEditor({
       )}
       {problem && <p className="px-1 text-[13px] font-semibold text-danger">{problem}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="solid" disabled={!canSave} onClick={() => void save(true)} title="Save the group and connect through it now">
-          <Icon.connect className="h-4 w-4" />
-          Save and connect
-        </Button>
-        <Button disabled={!canSave} onClick={() => void save(false)}>
-          {group ? "Save changes" : "Save"}
-        </Button>
+        {/* With nothing in the box there is nothing to save or check: the ways in are the buttons. */}
+        {!empty && (
+          <>
+            <Button variant="solid" disabled={!canSave} onClick={() => void save(true)} title="Save the group and connect through it now">
+              <Icon.connect className="h-4 w-4" />
+              Save and connect
+            </Button>
+            <Button disabled={!canSave} onClick={() => void save(false)}>
+              {group ? "Save changes" : "Save"}
+            </Button>
+          </>
+        )}
         <Button variant="text" onClick={onCancel}>
           Cancel
         </Button>
-        <span className="ml-auto">
-          <Button variant="text" size="sm" disabled={good.length === 0} onClick={() => onCheck(good)} title="Check every proxy in the Checker first">
-            <Icon.listCheck className="h-4 w-4" />
-            Check them first
-          </Button>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/* ── Free ───────────────────────────────────────────────────────────────── */
-
-/** What the Free list asks the app for; lib/freeList.ts runs the tests. */
-const FREE_DEPS = { list: freeList, test: freeTest };
-
-/** The tested list of a country and protocol: started the first time it is
-    shown, kept for a few minutes, redrawn as each test answers. */
-function useFreeRun(country: string, socks5: boolean): FreeRun | undefined {
-  const run = useSyncExternalStore(onFreeRuns, () => freeRun(country, socks5));
-  useEffect(() => {
-    ensureFreeRun(country, socks5, FREE_DEPS);
-  }, [country, socks5]);
-  return run;
-}
-
-/** The pool's countries: asked for the first time the Free tab is shown, then
-    kept for ten minutes (lib/freeList.ts). */
-function useFreeCountries(): CountriesState {
-  const s = useSyncExternalStore(onFreeCountries, freeCountriesState);
-  useEffect(() => {
-    ensureFreeCountries(freeCountries);
-  }, []);
-  return s;
-}
-
-/* The free proxies as a list of countries (rebuilt 2026-09-30, the way VPN
-   apps list their locations: the fastest country first, then every
-   country by name and flag). A click connects to that country: the relay tests
-   the pool there, takes the first proxy that works from here and swaps it when
-   it stops. ▸ opens the country's own tested proxies for someone who wants to
-   pick one; nothing is tested until then. Every country the pool has proxies in
-   is here (free_countries: 119 on 2026-09-30), the most proxies first, and the
-   search finds one by name or code. Free proxies are the extra; your own
-   proxies are what this app is for. */
-function FreePane(p: DestinationsProps) {
-  const pool = useFreeCountries();
-  const [typed, setTyped] = useState("");
-  const choices = useMemo(() => countryChoices(pool.list, ""), [pool.list]);
-  const shown = useMemo(() => matchCountries(choices, typed), [choices, typed]);
-  // The country whose tested proxies are open; "" is any country.
-  const [open, setOpen] = useState<string | null>(null);
-  const toggle = (code: string) => {
-    setOpen((o) => (o === code ? null : code));
-    p.setFreeCountry(code);
-  };
-
-  return (
-    <>
-      <FreeWarning />
-      <div className="ux-listbar">
-        <span className="grow">
-          <Input icon="search" value={typed} onChange={setTyped} placeholder="Search a country" label="Search a country" />
-        </span>
-        <ButtonGroup
-          size="sm"
-          options={
-            [
-              ["http", "HTTP"],
-              ["socks5", "SOCKS5"],
-            ] as const
-          }
-          value={p.freeSocks5 ? "socks5" : "http"}
-          onChange={(v) => p.setFreeSocks5(v === "socks5")}
-        />
-      </div>
-
-      {shown.length === 0 ? (
-        <p className="px-1 text-[13.5px] font-medium text-ink-mute">No country in the pool matches &ldquo;{typed.trim()}&rdquo;.</p>
-      ) : (
-        <div className="ux-places" role="list" aria-label="Free proxies by country">
-          {shown.map((c) => (
-            <CountryRow key={c.code || "any"} c={c} p={p} open={open === c.code} onToggle={() => toggle(c.code)} />
-          ))}
-        </div>
-      )}
-      {!pool.list && pool.error && (
-        <p className="px-1 text-[12.5px] font-medium text-ink-mute">
-          The countries did not load ({pool.error}): these are the usual few.
-        </p>
-      )}
-    </>
-  );
-}
-
-/** One country of the free pool, or "Fastest free proxy" for any country. A
-    free connection counts as this country's whichever of its proxies is in use. */
-function CountryRow({ c, p, open, onToggle }: { c: CountryChoice; p: DestinationsProps; open: boolean; onToggle: () => void }) {
-  const any = !c.code;
-  const place: Place = { kind: "free", country: c.code, socks5: p.freeSocks5 };
-  const here = (x: Place | null | undefined) => x?.kind === "free" && x.country === c.code;
-  const state: RowState = p.running && here(p.connected) ? "connected" : here(p.goingTo) ? "connecting" : "idle";
-  const failedHere = p.problem?.place;
-  const problem = p.problem && failedHere?.kind === "free" && here(failedHere) && !failedHere.exit ? capitalized(p.problem.words) : null;
-  const through = state === "connected" && p.connected?.kind === "free" ? p.connected.exit : undefined;
-  return (
-    <PlaceRow
-      lead={any ? <Icon.bolt /> : <Flag cc={c.code} />}
-      name={any ? "Fastest free proxy" : c.name}
-      sub={
-        any
-          ? "Any country, the quickest from here"
-          : through
-            ? `Through ${through}`
-            : undefined
-      }
-      aside={c.count != null ? `${countWords(c.count)} free` : undefined}
-      state={state}
-      running={p.running}
-      busy={p.busy}
-      problem={problem}
-      onConnect={() => p.onConnect(place)}
-      expand={{
-        open,
-        onToggle,
-        label: open ? "Hide these proxies" : any ? "Pick a free proxy yourself" : `Pick a free proxy in ${c.name} yourself`,
-      }}
-    >
-      <FreeCountryProxies country={c.code} p={p} />
-    </PlaceRow>
-  );
-}
-
-/* A country's own free proxies, opened from its row: every one tested from
-   here first, only the ones that pass listed (the fastest first once the tests
-   are done), each one click from connecting; the ones that failed wait behind
-   a link with the reason each failed. */
-function FreeCountryProxies({ country, p }: { country: string; p: DestinationsProps }) {
-  const socks5 = p.freeSocks5;
-  const run = useFreeRun(country, socks5);
-  const [showFailed, setShowFailed] = useState(false);
-  const rows = run?.rows ?? [];
-  const working = workingRows(rows);
-  const failed = failedRows(rows);
-  const testing = !run || run.loading || testsLeft(rows) > 0;
-  const again = () => {
-    setShowFailed(false);
-    ensureFreeRun(country, socks5, FREE_DEPS, true);
-  };
-  const ownProxy = () => p.setTab("proxies");
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex min-h-[30px] flex-wrap items-center justify-between gap-2">
-        <span role="status" className="text-[13px] font-semibold text-ink-mute">
-          {runWords(run, country, socks5)}
-        </span>
-        {!testing && rows.length > 0 && (
-          <Button variant="text" size="sm" onClick={again} title="Ask the pool for a new batch and test it from here">
-            <Icon.refresh className="h-4 w-4" />
-            Test a fresh batch
-          </Button>
+        {!empty && (
+          <span className="ml-auto">
+            <Button variant="text" size="sm" disabled={good.length === 0} onClick={() => onCheck(good)} title="Check every proxy in the Checker first">
+              <Icon.listCheck className="h-4 w-4" />
+              Check them first
+            </Button>
+          </span>
         )}
-      </div>
-
-      {run?.error ? (
-        <FreeTrouble words={capitalized(run.error)} again="Try again" onAgain={again} onOwn={ownProxy} />
-      ) : working.length > 0 ? (
-        <div className="ux-places" role="list" aria-label="Free proxies that work from here">
-          {working.map((r) => (
-            <FreeProxyRow key={r.addr} r={r} country={country} p={p} />
-          ))}
-        </div>
-      ) : testing ? null : (
-        <FreeTrouble
-          words={
-            rows.length === 0
-              ? `No free proxies here right now. Try again, another country or ${socks5 ? "HTTP" : "SOCKS5"}.`
-              : `None of them works from here right now. Try a fresh batch, another country or ${socks5 ? "HTTP" : "SOCKS5"}.`
-          }
-          again={rows.length === 0 ? "Try again" : "Test a fresh batch"}
-          onAgain={again}
-          onOwn={ownProxy}
-        />
-      )}
-
-      {failed.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <button type="button" className="ux-link self-start" aria-expanded={showFailed} onClick={() => setShowFailed((v) => !v)}>
-            {showFailed ? "Hide" : "Show"} the {failed.length} that did not work, and why
-          </button>
-          {showFailed && (
-            <div className="ux-places" role="list" aria-label="Free proxies that did not work from here">
-              {failed.map((r) => (
-                <PlaceRow
-                  key={r.addr}
-                  tone="bad"
-                  lead={<Icon.cross />}
-                  name={r.addr}
-                  mono
-                  sub={[capitalized(r.why ?? "did not work"), rowWhere(r)].filter(Boolean).join(" · ")}
-                  running={p.running}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Where the Free tab's proxies come from on the website: the same list. */
-const FREE_LIST_PAGE = "https://hproxy.com/free-proxy-list";
-
-/* What free proxies are, before anything else on the Free tab: a warning that
-   they are public proxies gathered from across the internet and not fully
-   reliable, in one line since 2026-09-30, the rest behind "Why". It names no
-   source: those stay private (only "from across the internet"). A solid well with a hairline, the mark in the warn colour:
-   nothing see-through. */
-function FreeWarning() {
-  return (
-    <div role="note" className="ux-freenote">
-      <p className="line">
-        <Icon.warning className="mark" />
-        <span>
-          <b>Free proxies are unreliable.</b> Never log in or pay through one.
-        </span>
-        <InfoTip label="free proxies">
-          <p>
-            Public proxies from across the internet, run by strangers, not by us. Many stop within minutes, and some can read what you send.
-          </p>
-          <p>Each one is tested from {thisDevice()} before it is listed. For anything that matters, connect a proxy of your own.</p>
-          <p>
-            <button type="button" className="ux-link" onClick={() => void openExternal(FREE_LIST_PAGE)}>
-              The whole list on hproxy.com <Icon.arrowRight className="h-3.5 w-3.5" />
-            </button>
-          </p>
-        </InfoTip>
-      </p>
-    </div>
-  );
-}
-
-/** One free proxy that passed the test from here: its flag, its address, where
-    it is and on whose network, how fast it answered. A click connects. */
-function FreeProxyRow({ r, country, p }: { r: FreeRow; country: string; p: DestinationsProps }) {
-  const place: Place = { kind: "free", country, socks5: p.freeSocks5, exit: r.addr, exitCountry: r.exit.country || undefined };
-  return (
-    <PlaceRow
-      lead={r.exit.country ? <Flag cc={r.exit.country} /> : <Icon.globe />}
-      name={r.addr}
-      mono
-      sub={rowPlace(r) || undefined}
-      ms={r.ms ?? null}
-      state={rowState(place, p)}
-      running={p.running}
-      busy={p.busy}
-      problem={rowProblem(place, p)}
-      onConnect={() => p.onConnect(place)}
-    />
-  );
-}
-
-/** When the Free list has nothing to connect to: why, and the two ways on. */
-function FreeTrouble({ words, again, onAgain, onOwn }: { words: string; again: string; onAgain: () => void; onOwn: () => void }) {
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-[14px] bg-[var(--well)] p-5">
-      <p className="max-w-[60ch] text-[13.5px] font-medium leading-relaxed text-ink-mute">{words}</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="solid" onClick={onAgain}>
-          <Icon.refresh className="h-4 w-4" />
-          {again}
-        </Button>
-        <button type="button" className="ux-link" onClick={onOwn}>
-          Connect a proxy of your own <Icon.arrowRight className="h-3.5 w-3.5" />
-        </button>
       </div>
     </div>
   );

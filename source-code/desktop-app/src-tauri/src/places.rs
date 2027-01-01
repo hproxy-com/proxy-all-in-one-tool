@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -44,7 +44,15 @@ pub struct PlacesState {
     /// each check found: a line saved right after keeps that answer instead of
     /// reading "not checked yet". In memory only.
     checked: Mutex<RecentChecks>,
+    /// Bytes credited to places since the library was last written for them, and when that was (`credit`).
+    usage_unsaved: AtomicU64,
+    usage_saved_at: AtomicU64,
 }
+
+/// What went through places is written with the next write, or once this much has come together, or this long after
+/// the last time: a connection counts every twenty seconds, and the file need not be written that often.
+const USAGE_WRITTEN_AFTER_BYTES: u64 = 8 * 1024 * 1024;
+const USAGE_WRITTEN_AFTER_MS: u64 = 5 * 60 * 1000;
 
 /// How many of those checks are kept, and for how long they count: more than the most proxies
 /// one can keep (10 000), so a Checker run's working rows kept at once all carry what it found.
@@ -116,6 +124,27 @@ impl PlacesState {
             notice: Arc::new(Mutex::new(opened.notice)),
             write_pending: Arc::new(AtomicBool::new(false)),
             checked: Mutex::new(RecentChecks::default()),
+            usage_unsaved: AtomicU64::new(0),
+            usage_saved_at: AtomicU64::new(now_ms()),
+        }
+    }
+
+    /// Bytes that went through a saved place while connected (connect.rs): in memory at once, on disk once enough came
+    /// together or enough time went by, and at once with `now` (a stop). The window reads them with the list.
+    pub fn credit(&self, place: &Place, up: u64, down: u64, now: bool) {
+        if !self.lock().credit(place, up, down) {
+            return;
+        }
+        let unsaved = self
+            .usage_unsaved
+            .fetch_add(up.saturating_add(down), Ordering::SeqCst)
+            .saturating_add(up.saturating_add(down));
+        let at = now_ms();
+        let since = at.saturating_sub(self.usage_saved_at.load(Ordering::SeqCst));
+        if now || unsaved >= USAGE_WRITTEN_AFTER_BYTES || since >= USAGE_WRITTEN_AFTER_MS {
+            self.usage_unsaved.store(0, Ordering::SeqCst);
+            self.usage_saved_at.store(at, Ordering::SeqCst);
+            self.keep_soon();
         }
     }
 
@@ -182,11 +211,6 @@ impl PlacesState {
     /// A group's lines and rule, for the side that dials them.
     pub fn group_lines(&self, id: &str) -> Option<(Vec<String>, hproxy_places::Rule, Option<u32>)> {
         self.lock().group(id).map(|g| (g.lines.clone(), g.rule, g.n))
-    }
-
-    /// The place picked last, for the tray's Connect.
-    pub fn picked(&self) -> Option<Place> {
-        self.lock().picked.clone()
     }
 
     /// What the switch connects to: yours used last, never a free proxy (`Library::switch_place`).
@@ -310,9 +334,9 @@ impl PlacesState {
         for g in view.groups.iter().filter(|g| g.uses > 0) {
             used.push((g.last_used_at, Place::Group { id: g.id.clone() }, g.name.clone()));
         }
-        used.sort_by(|a, b| b.0.cmp(&a.0));
+        used.sort_by_key(|u| std::cmp::Reverse(u.0));
         let mut fresh: Vec<&ProxyView> = view.proxies.iter().filter(|p| p.uses == 0).collect();
-        fresh.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+        fresh.sort_by_key(|p| std::cmp::Reverse(p.added_at));
         used.into_iter()
             .map(|(_, place, name)| (place, name))
             .chain(
@@ -513,6 +537,14 @@ pub fn places_forget(app: AppHandle, places: State<'_, PlacesState>, id: String)
     view
 }
 
+/// Several saved proxies forgotten at once, a whole paste or the ones that do not answer: one write, one answer.
+#[tauri::command]
+pub fn places_forget_many(app: AppHandle, places: State<'_, PlacesState>, ids: Vec<String>) -> LibraryView {
+    let view = places.change(|lib| lib.forget_proxies(&ids)).1;
+    crate::tray::places_changed(&app);
+    view
+}
+
 #[tauri::command]
 pub fn places_pick(
     app: AppHandle,
@@ -533,6 +565,60 @@ pub fn places_group_save(app: AppHandle, places: State<'_, PlacesState>, group: 
         crate::usage::feature(&app, "groups");
     }
     saved.map(|id| Added { view, ids: vec![id] })
+}
+
+/// A new group out of saved proxies (the Proxies page's Make a group, 2026-12-26): their own lines, read here, so the
+/// window never holds a password; it moves on when one stops answering, as a new group does.
+#[tauri::command]
+pub fn places_group_from(
+    app: AppHandle,
+    places: State<'_, PlacesState>,
+    ids: Vec<String>,
+    name: String,
+) -> Result<Added, String> {
+    let lines: Vec<String> = places.read(|lib| {
+        ids.iter()
+            .filter_map(|id| lib.proxy(id).map(|p| p.line.clone()))
+            .collect()
+    });
+    if lines.is_empty() {
+        return Err("none of those proxies is saved any more".into());
+    }
+    let group = GroupInput {
+        id: None,
+        name,
+        lines,
+        rule: hproxy_places::Rule::OnFailure,
+        n: None,
+    };
+    places_group_save(app, places, group)
+}
+
+/// What adding to a group did: the library after, and how many came in (some may have been in it already).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupAdded {
+    pub view: LibraryView,
+    pub added: usize,
+}
+
+/// More proxies for a group (its page's Paste, Load a file and Pick from My proxies, 2026-12-27): lines given, and the
+/// lines of saved proxies by their ids, read here, so the window never holds a password.
+#[tauri::command]
+pub fn places_group_add(
+    app: AppHandle,
+    places: State<'_, PlacesState>,
+    id: String,
+    lines: Vec<String>,
+    ids: Vec<String>,
+) -> Result<GroupAdded, String> {
+    let (added, view) = places.change(|lib| {
+        let mut more = lines;
+        more.extend(ids.iter().filter_map(|p| lib.proxy(p).map(|x| x.line.clone())));
+        lib.add_to_group(&id, &more)
+    });
+    crate::tray::places_changed(&app);
+    added.map(|added| GroupAdded { view, added })
 }
 
 #[tauri::command]
@@ -588,11 +674,7 @@ pub async fn places_check(
     let result = check_one(&app_state, &line).await?;
     places.verdict(&id, verdict_of_check(&result, now_ms()));
     places
-        .lock()
-        .view()
-        .proxies
-        .into_iter()
-        .find(|p| p.id == id)
+        .read(|lib| lib.proxy_view(&id))
         .ok_or_else(|| "that proxy is not saved here any more".into())
 }
 
@@ -858,5 +940,25 @@ mod tests {
         assert_eq!(store::load_backup(&dir).unwrap().unwrap().proxies.len(), 1);
         assert_eq!(store::load(&dir).unwrap().unwrap().proxies.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn data_that_went_through_a_place_adds_up_on_it() {
+        let mut lib = Library::default();
+        let id = lib.add_proxies(&["198.51.100.9:8080".to_string()], 1).remove(0);
+        let places = PlacesState::with(lib);
+        let place = Place::Proxy { id: id.clone() };
+        places.credit(&place, 1_000, 40_000, false);
+        places.credit(&place, 500, 10_000, true);
+        let seen = places.view().proxies.into_iter().find(|p| p.id == id).unwrap();
+        assert_eq!(
+            seen.usage,
+            Some(hproxy_places::Usage {
+                up: 1_500,
+                down: 50_000
+            })
+        );
+        // A place that is not saved (any more) takes nothing, and nothing breaks.
+        places.credit(&Place::Group { id: "gone".into() }, 1, 1, true);
     }
 }

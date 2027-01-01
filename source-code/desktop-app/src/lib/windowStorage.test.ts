@@ -46,8 +46,9 @@ describe("the window's old storage", () => {
       store.set(TARGET, JSON.stringify(t));
       expect(readWindowStorage().target).toBeNull();
     }
+    // A free pick from the old storage stays behind (free proxies left the app on 2026-11-30).
     store.set(TARGET, JSON.stringify({ kind: "free", socks5: true }));
-    expect(readWindowStorage().target).toEqual({ kind: "free", socks5: true });
+    expect(readWindowStorage().target).toBeNull();
   });
 
   it("never removes what it read: an older version of the app still finds it", () => {

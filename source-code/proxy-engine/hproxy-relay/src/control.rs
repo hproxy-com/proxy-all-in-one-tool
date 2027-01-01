@@ -170,6 +170,48 @@ fn browser_refusal(head: &str) -> Option<&'static str> {
     )
 }
 
+/// Why a request to a relay that listens on this machine only, with no login,
+/// is refused when its `Host` names anything but this machine.
+///
+/// A web page that points a name of its own at 127.0.0.1 (DNS rebinding) sends
+/// that name as `Host`. The browsers that mark their requests are already
+/// refused by [`browser_refusal`]; this also catches the older ones, which mark
+/// nothing. Every honest caller of a loopback relay writes `localhost`, a
+/// loopback address or a `.localhost` name (curl, scripts, `hproxy new-ip`).
+///
+/// A relay on the network (`--allow-lan`: Docker, the Home Assistant add-on) and
+/// a relay with a login are left alone: there other machines and containers
+/// rightly call it by a name (`hproxy:8080`), and the login or the person's own
+/// choice of that bind is the guard. A request with no `Host` (HTTP/1.0 tools)
+/// gives nothing to judge and passes, as before.
+fn rebinding_refusal(head: &str, on_loopback: bool, has_login: bool) -> Option<&'static str> {
+    if !on_loopback || has_login {
+        return None;
+    }
+    let host = header(head, "host")?;
+    if host_names_loopback(host) {
+        return None;
+    }
+    Some(
+        "this relay listens on this machine only, so its pages answer to localhost or a loopback address. \
+         A request naming another host is how a web page reaches in (DNS rebinding)",
+    )
+}
+
+/// Whether a `Host` header names this machine by a loopback name: `localhost`,
+/// a name under `.localhost` (RFC 6761 keeps those on this machine), or a
+/// loopback address, with or without a port.
+fn host_names_loopback(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    let name = name.trim_end_matches('.').to_ascii_lowercase();
+    name == "localhost"
+        || name.ends_with(".localhost")
+        || name.parse::<IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback())
+}
+
 /// Whether a request carries the relay's login, as a page's login
 /// (`Authorization`) or a proxy's (`Proxy-Authorization`).
 fn logged_in(head: &str, login: &Login) -> bool {
@@ -418,7 +460,11 @@ pub async fn answer(
     control: &Control,
 ) {
     let head = String::from_utf8_lossy(head);
-    let reply = respond(&head, method, page, login, stats, control).await;
+    let on_loopback = client.local_addr().is_ok_and(|a| a.ip().to_canonical().is_loopback());
+    let reply = match rebinding_refusal(&head, on_loopback, login.is_some()) {
+        Some(why) => Reply::failed("403 Forbidden", why),
+        None => respond(&head, method, page, login, stats, control).await,
+    };
     let head_only = method.eq_ignore_ascii_case("HEAD");
     if client.write_all(&reply.bytes(head_only)).await.is_ok() {
         close_gently(client).await;
@@ -538,6 +584,41 @@ mod tests {
         // A prefetch while the address is being typed.
         assert!(browser_refusal(&req("Sec-Fetch-Site: none\r\nSec-Purpose: prefetch\r\n")).is_some());
         assert!(browser_refusal(&req("Purpose: prefetch\r\n")).is_some());
+    }
+
+    #[test]
+    fn a_loopback_relay_answers_only_to_this_machines_names() {
+        let with_host = |host: &str| format!("GET /hproxy/status HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        // What curl, scripts and `hproxy new-ip` send.
+        for honest in [
+            "127.0.0.1:8080",
+            "localhost:8080",
+            "LOCALHOST",
+            "[::1]:8080",
+            "127.0.0.2:9000",
+            "app.localhost:8080",
+        ] {
+            assert!(rebinding_refusal(&with_host(honest), true, false).is_none(), "{honest}");
+        }
+        // A web page's own name pointed at 127.0.0.1, and names that only look local.
+        for rebound in [
+            "evil.example:8080",
+            "evil.example",
+            "localhost.evil.example:8080",
+            "192.168.1.5:8080",
+            "[2001:db8::1]:8080",
+        ] {
+            assert!(
+                rebinding_refusal(&with_host(rebound), true, false).is_some(),
+                "{rebound}"
+            );
+        }
+        // No Host at all (an HTTP/1.0 tool): nothing to judge, as before.
+        assert!(rebinding_refusal("GET /hproxy/status HTTP/1.0\r\n\r\n", true, false).is_none());
+        // On the network (Docker, Home Assistant) a container's name is the normal case.
+        assert!(rebinding_refusal(&with_host("hproxy:8080"), false, false).is_none());
+        // With a login, the login is the guard.
+        assert!(rebinding_refusal(&with_host("evil.example"), true, true).is_none());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "./checker";
-import { csvCell, fastest, toCsv, toJson, toList } from "./export";
+import { csvCell, fastest, toCsv, toJson, toList, loginOf, toHostPort, toWithProtocol } from "./export";
 
 function row(over: Partial<Row> = {}): Row {
   return {
@@ -25,7 +25,7 @@ describe("csvCell", () => {
   });
 
   it("doubles embedded quotes rather than emitting them raw", () => {
-    expect(csvCell('He said "hi"')).toBe('"He said ""hi"""');
+    expect(csvCell('A "quoted" note')).toBe('"A ""quoted"" note"');
   });
 
   it("quotes newlines, which would otherwise end the record", () => {
@@ -159,5 +159,19 @@ describe("toList", () => {
 
   it("falls back to host:port for a row with no line of its own", () => {
     expect(toList([row({ raw: "  " })])).toBe("1.2.3.4:8080");
+  });
+});
+
+describe("the list with its protocol in front, or bare", () => {
+  const row = (raw: string, host: string, port: string, protocol: string) => ({ raw, host, port, protocol, auth: false, status: "ok" }) as never;
+  it("reads the login in every shape a provider prints", () => {
+    expect(loginOf("198.51.100.7:8080:alice:s3cr:et")).toEqual({ user: "alice", pass: "s3cr:et" });
+    expect(loginOf("socks5://bob:p@ss@203.0.113.24:1080")).toEqual({ user: "bob", pass: "p@ss" });
+    expect(loginOf("192.0.2.44:3128")).toBeNull();
+  });
+  it("writes each with the scheme it works over, logins kept, or bare host:port", () => {
+    const rows = [row("user:pw@198.51.100.7:8080", "198.51.100.7", "8080", "https"), row("203.0.113.24:1080", "203.0.113.24", "1080", "socks5")];
+    expect(toWithProtocol(rows)).toBe("http://user:pw@198.51.100.7:8080\nsocks5://203.0.113.24:1080");
+    expect(toHostPort(rows)).toBe("198.51.100.7:8080\n203.0.113.24:1080");
   });
 });

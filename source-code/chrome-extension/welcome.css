@@ -1,0 +1,413 @@
+/* The welcome tab (welcome.html, 1.0.7): one page with one job, the H next
+   to the address bar, then open it. The popup's look: Inter, the generated
+   palette (tokens.css, both looks), words on hairlines, the dot map behind
+   the top. Even corners (--radius, --radius-sm, --radius-xs). Nothing
+   see-through, no hex but white, every size on the ruler except the page's
+   one headline (scripts/verify-design.mjs checks this file too).
+
+   The centrepiece is a drawing of Chrome's top right, the real object: the
+   end of the address bar, the puzzle piece and the menu it opens, with the
+   two places to press numbered. Pinned, the H appears in it (data-pinned,
+   welcome.js). */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Variable-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: hidden;
+  font: 500 13.5px/1.55 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: lining-nums proportional-nums;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+/* The popup's world, land only, wide behind the top of the page. It ends in
+   the page's own colour: a drawing's edge, never a fill. */
+.map {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 0;
+  width: 1280px;
+  height: 501px;
+  translate: -50% 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(#fff 40%, transparent 92%);
+  mask-image: linear-gradient(#fff 40%, transparent 92%);
+}
+.map-land {
+  fill: none;
+  stroke: var(--map-land);
+  stroke-width: 2.1;
+  stroke-linecap: round;
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 52px 24px 44px;
+}
+
+/* The logo (written into the page by a script): as large as the font size here. */
+.brand {
+  display: inline-block;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.logo {
+  display: inline-block;
+  width: 3.4775em;
+  height: 0.73em;
+  overflow: visible;
+  vertical-align: baseline;
+}
+.logo-1 {
+  stop-color: var(--logo-1);
+}
+.logo-2 {
+  stop-color: var(--logo-2);
+}
+.logo-3 {
+  stop-color: var(--logo-3);
+}
+.logo-mark {
+  fill: url(#logo-h);
+}
+.logo-word {
+  fill: var(--logo-word);
+}
+
+h1 {
+  margin: 44px 0 8px;
+  font-size: 34px; /* ruler-exempt: the welcome tab's one headline, a page of its own */
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+}
+.lead {
+  margin: 0 0 30px;
+  font-size: 15px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+
+/* ── Chrome's top right, drawn ─────────────────────────────────────── */
+.chrome {
+  margin: 0;
+  padding: 30px 18px 20px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow);
+}
+.chrome-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+.chrome-field {
+  display: flex;
+  min-width: 0;
+  height: 34px;
+  flex: 1;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.chrome-url {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-soft);
+}
+.chrome-btn {
+  position: relative;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+}
+.chrome-btn svg {
+  width: 22px;
+  height: 22px;
+}
+/* Chrome's puzzle piece, filled as Chrome draws it: a knob on top and one on the right. */
+.chrome-puzzle svg {
+  fill: var(--ink-mute);
+}
+/* The H in the bar: only once HProxy is pinned, and it arrives. */
+.chrome-h {
+  display: none;
+}
+.chrome-h svg {
+  width: 14px;
+  height: 17px;
+  fill: var(--digi);
+}
+.chrome[data-pinned="true"] .chrome-h {
+  display: grid;
+  animation: pin-in 420ms cubic-bezier(0.34, 1.45, 0.6, 1);
+}
+@keyframes pin-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+}
+/* A browser's three dots: a drawing, so round. */
+.chrome-dots {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.chrome-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+
+/* The menu the puzzle piece opens, under it at the right. */
+.chrome-menu {
+  display: flex;
+  width: min(340px, 100%);
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0 auto;
+  padding: 12px 14px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow);
+}
+.chrome-menu-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-mute);
+}
+.chrome-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chrome-menu-h {
+  width: 13px;
+  height: 16px;
+  flex: none;
+  fill: var(--digi);
+}
+.chrome-menu-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 650;
+}
+.chrome-pin {
+  position: relative;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+}
+.chrome-pin svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--digi);
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+}
+.chrome[data-pinned="true"] .chrome-pin svg {
+  fill: var(--digi);
+}
+
+/* Where to press, numbered: a small solid square over the place, as the
+   steps under the drawing are numbered. Over it, never on it, so it reads as
+   a note on the drawing and never as a badge of Chrome's. */
+.callout {
+  position: absolute;
+  top: -21px;
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  background: var(--digi);
+}
+.chrome[data-pinned="true"] .callout {
+  display: none;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.steps b {
+  width: 12px;
+  flex: none;
+  font-weight: 800;
+  color: var(--digi);
+}
+/* Pinned: the steps are done, and step back. */
+.chrome[data-pinned="true"] .steps li {
+  color: var(--ink-mute);
+}
+
+/* ── Whether it is pinned, from Chrome itself ──────────────────────── */
+.pinned {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 2px 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.pinned-mark {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--bar);
+}
+.pinned-mark svg {
+  display: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+}
+.pinned[data-pinned="true"] {
+  color: var(--ok);
+}
+.pinned[data-pinned="true"] .pinned-mark {
+  background: var(--ok);
+  box-shadow: none;
+}
+.pinned[data-pinned="true"] .pinned-mark svg {
+  display: block;
+}
+
+/* ── Open it ───────────────────────────────────────────────────────── */
+.open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 24px;
+}
+.open-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+
+/* ── The two ways, on hairlines ────────────────────────────────────── */
+.ways {
+  margin-top: 44px;
+  border-top: 1px solid var(--hairline);
+}
+.way {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 18px;
+  padding: 16px 2px;
+  border-bottom: 1px solid var(--hairline);
+}
+.way b {
+  font-size: 13.5px;
+  font-weight: 750;
+}
+.way span {
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+/* A way with something to press: its words, then its buttons. */
+.way-do {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.foot {
+  display: flex;
+  gap: 18px;
+  margin-top: 26px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+
+@media (max-width: 560px) {
+  h1 {
+    font-size: 28px; /* ruler-exempt: the same headline on a narrow window */
+  }
+  .way {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* The quiet setting of the system: nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

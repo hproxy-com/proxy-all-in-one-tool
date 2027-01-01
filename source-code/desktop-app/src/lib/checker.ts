@@ -172,9 +172,8 @@ const COUNTRY_NAMES: Record<string, string> = {
   mo: "Macao", cd: "DR Congo", cg: "Republic of the Congo", mm: "Myanmar",
 };
 
-/** Every other code's name from the browser itself: the free pool alone has
-    proxies in over a hundred countries (2026-09-30: 119). Undefined where the
-    webview has no Intl.DisplayNames; the code is shown then. */
+/** Every other code's name from the browser itself: proxies come out in well over a hundred
+    countries. Undefined where the webview has no Intl.DisplayNames; the code is shown then. */
 const REGION_NAMES = (() => {
   try {
     return new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });

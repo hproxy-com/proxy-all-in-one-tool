@@ -1,0 +1,1103 @@
+/* "Your proxies" (proxies.html, 1.0.7): the computer app's My proxies in a
+   tab. The popup's look: Inter, the generated palette (tokens.css, both
+   looks), words on hairlines, one solid blue for what is chosen or on, green
+   and red for status only. Even corners (--radius 16, --radius-sm 12,
+   --radius-xs 8). A list sits in a white box with a hairline, never on a
+   grey panel; an icon is a plain glyph, never on a tile; a hover changes the
+   words' colour or shows a hairline. Nothing see-through but the page
+   behind an open dialog. Checked by scripts/verify-design.mjs. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Variable-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  min-height: 100vh;
+  font: 500 13.5px/1.55 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ink);
+  background: var(--canvas);
+}
+button {
+  font: inherit;
+}
+svg {
+  flex: none;
+}
+
+.page {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 24px 120px;
+}
+
+/* ── the top ───────────────────────────────────────────────────────── */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+/* The logo (written into the page by a script): as large as the font size here. */
+.brand {
+  display: inline-block;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.logo {
+  display: inline-block;
+  width: 3.4775em;
+  height: 0.73em;
+  overflow: visible;
+  vertical-align: baseline;
+}
+.logo-1 {
+  stop-color: var(--logo-1);
+}
+.logo-2 {
+  stop-color: var(--logo-2);
+}
+.logo-3 {
+  stop-color: var(--logo-3);
+}
+.logo-mark {
+  fill: url(#logo-h);
+}
+.logo-word {
+  fill: var(--logo-word);
+}
+.head-now {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ok);
+}
+.head-now[data-tone="warn"] {
+  color: var(--warn);
+}
+.head-right {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+/* Signed in with HProxy (1.2.0): the head of the person is filled. */
+#accountBtn.is-signed svg circle {
+  fill: currentColor;
+}
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 34px 0 22px;
+}
+h1 {
+  margin: 0;
+  font-size: 30px; /* ruler-exempt: the page's one headline, a page of its own */
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.title-sub {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+
+/* ── buttons and fields: controls.css (1.2.0), a little larger on this page ── */
+body {
+  --btn-h: 40px;
+}
+.more:focus-visible,
+.fold:focus-visible,
+.tick:focus-visible,
+.go:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: 2px;
+}
+.input--lg {
+  height: 46px;
+  font-size: 15px;
+}
+.input--search {
+  padding-left: 36px;
+  background-image: none;
+}
+#order {
+  min-width: 170px;
+}
+.field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.field > span {
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+
+/* ── Add: the box, and a file ──────────────────────────────────────── */
+.add-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow);
+}
+.add-text {
+  position: relative;
+  display: flex;
+  min-height: 300px;
+  flex-direction: column;
+  border-right: 1px solid var(--hairline);
+}
+.add-text textarea {
+  flex: 1;
+  min-height: 230px;
+  padding: 18px 20px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  font: 500 13.5px/1.7 ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  color: var(--ink);
+  background: transparent;
+}
+.add-text textarea::placeholder {
+  color: var(--ink-soft);
+}
+.add-corner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--hairline);
+}
+.add-ready {
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.add-keys {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  font: 650 11px/1.6 "Inter", system-ui, sans-serif;
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px 20px;
+  cursor: pointer;
+  text-align: center;
+  color: var(--ink-mute);
+  transition: color 160ms ease;
+}
+.drop svg {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 4px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.drop b {
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--ink);
+}
+.drop span {
+  font-size: 12px;
+  font-weight: 550;
+}
+.drop:hover,
+.drop.is-over {
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1.5px var(--digi);
+}
+.drop.is-over b {
+  color: var(--accent-ink);
+}
+.add-left {
+  margin: 0 2px 12px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ok);
+}
+.add-none {
+  margin: 14px 2px 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.add-none a {
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--accent-ink);
+}
+
+/* ── The review ────────────────────────────────────────────────────── */
+.review-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.review-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.review-top h2 {
+  margin: 0;
+  font-size: 20px; /* ruler-exempt: the review's title, the size of a step on a page */
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.review-top p {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.progress {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--divider);
+}
+.progress > i {
+  display: block;
+  height: 100%;
+  transform-origin: left center;
+  background: var(--digi);
+  transition: transform 300ms ease;
+}
+.review-list {
+  max-height: max(340px, calc(100vh - 420px));
+  overflow-y: auto;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.review-failed {
+  margin: 0;
+  padding: 10px 16px 4px;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  color: var(--danger);
+  border-top: 1px solid var(--hairline);
+}
+.more-lines {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-mute);
+  border-top: 1px solid var(--hairline);
+}
+.extras {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+}
+#extrasOpen {
+  margin-top: 14px;
+}
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.room {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--warn);
+}
+
+/* ── A row: a saved proxy, or a line of the review ─────────────────── */
+.prow {
+  position: relative;
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  cursor: pointer;
+  border-top: 1px solid var(--hairline);
+  transition: box-shadow 160ms ease;
+}
+.rows > .prow:first-child,
+.review-list > .prow:first-child,
+.rows > .editor:first-child {
+  border-top: 0;
+}
+.prow:hover {
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.prow--review {
+  cursor: default;
+}
+/* A row that just appeared, or whose answer just landed (proxies.js, drawReview). */
+.prow--review.is-new {
+  animation: row-in 360ms cubic-bezier(0.2, 0.9, 0.1, 1) both;
+}
+.prow--review:hover {
+  box-shadow: none;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.lead {
+  display: grid;
+  width: 24px;
+  flex: none;
+  place-items: center;
+}
+.flag {
+  width: 22px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+.globe {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 1.8;
+}
+.mark svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark.is-ok svg {
+  stroke: var(--ok);
+}
+.mark.is-bad svg {
+  stroke: var(--danger);
+}
+.main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.name--address {
+  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  font-weight: 600;
+}
+.sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.sub .dot {
+  color: var(--ink-soft);
+}
+.bad {
+  font-weight: 700;
+  color: var(--danger);
+}
+/* How many days a plan has left: grey words in a hairline, amber in the last three days, red once past. */
+.days {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--ink-mute);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.days[data-tone="warn"] {
+  color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+.days[data-tone="bad"] {
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+/* Fast, fine or slow: three bars, the lit ones solid blue. */
+.speed {
+  display: inline-flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 2px;
+}
+.speed i {
+  display: block;
+  width: 4px;
+  border-radius: 1px;
+  background: var(--bar);
+}
+.speed i:nth-child(1) {
+  height: 6px;
+}
+.speed i:nth-child(2) {
+  height: 9px;
+}
+.speed i:nth-child(3) {
+  height: 12px;
+}
+.speed[data-bars="1"] i:nth-child(1),
+.speed[data-bars="2"] i:nth-child(-n + 2),
+.speed[data-bars="3"] i {
+  background: var(--digi);
+}
+.speed b {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-mute);
+}
+.state {
+  flex: none;
+  font-size: 12px;
+  font-weight: 750;
+}
+.state[data-state="on"] {
+  color: var(--ok);
+}
+.state[data-state="first"] {
+  color: var(--warn);
+}
+.state[data-state="broken"],
+.state[data-state="failed"] {
+  color: var(--danger);
+}
+.prow.is-active::after,
+.prow.is-warn::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--digi);
+}
+.prow.is-warn::after {
+  background: var(--danger);
+}
+.prow.is-active .name {
+  color: var(--accent-ink);
+}
+.go {
+  flex: none;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  visibility: hidden;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--accent-ink);
+  background: transparent;
+}
+.prow:hover .go,
+.prow:focus-within .go,
+.prow.is-active .go {
+  visibility: visible;
+}
+.go:hover {
+  color: var(--digi);
+}
+.more {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  background: transparent;
+  transition: color 160ms ease;
+}
+.more svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+.more:hover {
+  color: var(--ink);
+}
+.tick {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  border-radius: 5px;
+  color: #fff;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--bar);
+}
+.tick svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  visibility: hidden;
+}
+.tick.is-on {
+  background: var(--digi);
+  box-shadow: none;
+}
+.tick.is-on svg {
+  visibility: visible;
+}
+.spin {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--bar);
+  border-top-color: var(--digi);
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── The list ──────────────────────────────────────────────────────── */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+/* The magnifier: the popup's, a mask painted with the token. */
+.bar-search {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+}
+.bar-search::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  translate: 0 -50%;
+  pointer-events: none;
+  background: var(--ink-soft);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 4.5 4.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m15.5 15.5 4.5 4.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.bar--select {
+  min-height: 40px;
+}
+.select-count {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.deadline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 2px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--danger);
+}
+/* What a Test all, a Restore or an edit has to say (1.0.8): words only, warn when something was left out. */
+.list-note {
+  margin: 0 2px 14px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+.list-note[data-tone="warn"] {
+  font-weight: 650;
+  color: var(--warn);
+}
+.paste + .paste {
+  margin-top: 22px;
+}
+.paste-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.fold {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2px 0;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+}
+.fold .chev {
+  width: 14px;
+  height: 14px;
+  align-self: center;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2.6;
+  transition: transform 200ms ease;
+}
+.fold[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.fold .title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.fold .meta {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.fold:hover .title {
+  color: var(--accent-ink);
+}
+.rows {
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.none,
+.kept {
+  margin: 18px 2px 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-soft);
+}
+.none {
+  font-size: 13.5px;
+  color: var(--ink-mute);
+}
+
+/* What a person writes about a proxy or a paste, under its row or its title. */
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--hairline);
+  cursor: default;
+}
+.paste > .editor {
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 12px;
+}
+.editor-problem {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--danger);
+}
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── After a removal: Restore, for 5 seconds ───────────────────────── */
+.restore {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  overflow: hidden;
+  padding: 12px 14px 12px 18px;
+  translate: -50% 0;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--canvas);
+  background: var(--ink);
+  box-shadow: var(--shadow);
+}
+.restore button {
+  padding: 6px 12px;
+  border: 0;
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--digi);
+}
+.restore-time {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  transform-origin: left center;
+  background: var(--digi);
+  animation: run-out 5000ms linear forwards;
+}
+@keyframes run-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ── A ⋯ menu ──────────────────────────────────────────────────────── */
+.menu {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  min-width: 220px;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow);
+}
+.menu-item {
+  padding: 9px 12px;
+  border: 0;
+  cursor: pointer;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  outline: 0;
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+.menu-item.is-danger {
+  color: var(--danger);
+}
+
+/* ── "Name them?" ──────────────────────────────────────────────────── */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(var(--digi-night-rgb), 0.5); /* see-through: allowed: the page behind an open dialog, the one kept exception */
+}
+.dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 41;
+  display: flex;
+  width: min(500px, calc(100vw - 32px));
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  translate: -50% -50%;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow);
+}
+.dialog-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.dialog-head b {
+  font-size: 20px; /* ruler-exempt: a dialog's one question */
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.optional {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.dialog-words,
+.dialog-preview {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.dialog-preview {
+  font-size: 13px;
+  font-weight: 650;
+}
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ── The log (1.2.0, proxies.js) ───────────────────────────────────── */
+.log {
+  margin-top: 40px;
+}
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+.log-none {
+  margin: 14px 2px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.log-rows {
+  display: flex;
+  flex-direction: column;
+}
+/* One page: when, which, the way its rule sent it, how it ended. */
+.log-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) minmax(0, 230px) minmax(0, 180px);
+  align-items: baseline;
+  gap: 14px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.log-time {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.log-url {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.log-url i {
+  margin-right: 6px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.log-way {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-mute);
+}
+.log-way[data-tone="proxy"] {
+  color: var(--accent-ink);
+}
+.log-end {
+  overflow: hidden;
+  font-weight: 650;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-mute);
+}
+.log-end[data-tone="ok"] {
+  color: var(--ok);
+}
+.log-way[data-tone="warn"],
+.log-end[data-tone="warn"] {
+  color: var(--warn);
+}
+.log-end[data-tone="bad"] {
+  color: var(--danger);
+}
+@media (max-width: 720px) {
+  .log-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .log-way,
+  .log-end {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+
+/* ── The HProxy account (1.2.0, proxies.js) ────────────────────────── */
+.account-out,
+.account-in {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* One thing to switch or press: a white box with a hairline, its words left, its control right. */
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+label.account-row {
+  cursor: pointer;
+}
+.account-row-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.account-row-words b {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.account-row-words span {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+.account-row-words span[data-tone="bad"],
+.dialog-said[data-tone="bad"] {
+  color: var(--danger);
+}
+.dialog-said {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+/* Sign out stands apart from Done, at the left. */
+#accountSignOut {
+  margin-right: auto;
+}
+
+@media (max-width: 720px) {
+  .add-box {
+    grid-template-columns: 1fr;
+  }
+  .add-text {
+    border-right: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .extras,
+  .editor-grid {
+    grid-template-columns: 1fr;
+  }
+  .speed b,
+  .add-keys {
+    display: none;
+  }
+}
+
+/* The quiet setting of the system: nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

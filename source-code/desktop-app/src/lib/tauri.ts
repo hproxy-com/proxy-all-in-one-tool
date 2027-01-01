@@ -232,31 +232,6 @@ export type SystemProxySupport =
   | { kind: "automatic"; how: string }
   | { kind: "manual"; why: string; steps: string };
 
-/** One free proxy from the pool, not tested yet. Mirrors `FreeExit` in
-    src-tauri/src/connect.rs. */
-export type FreeExit = {
-  host: string;
-  port: number;
-  /** Two-letter country code; empty when the pool does not know it. */
-  country: string;
-  city: string;
-  /** The network it belongs to, as the pool names it. */
-  network: string;
-  /** The pool's own last measurement, from its server, not from here. */
-  latency_ms?: number | null;
-};
-
-/** One free proxy tested from this computer. Mirrors `FreeTest`. */
-export type FreeTest = { ok: boolean; ms?: number | null; why?: string | null };
-
-/** One country of the free pool. Mirrors `FreeCountry` in src-tauri/src/connect.rs. */
-export type FreeCountry = {
-  /** Two-letter code, upper case. */
-  code: string;
-  /** Free proxies of every protocol in the pool, untested. */
-  count: number;
-};
-
 /** The relay's live counters. */
 export type RelayStats = {
   connections: number;
@@ -397,12 +372,24 @@ export const placesGroupDescribe = (id: string, details: Details) =>
 
 export const placesForget = (id: string) => placesCall<LibraryView>("places_forget", { id }, (p) => p.demoPlacesForget(id));
 
+/** Forget several saved proxies at once: one write and one answer, however many. */
+export const placesForgetMany = (ids: string[]) =>
+  placesCall<LibraryView>("places_forget_many", { ids }, (p) => p.demoPlacesForgetMany(ids));
+
 /** Pick the place the switch connects to (null: nothing). Rejects for a proxy or group that is gone. */
 export const placesPick = (place: Place | null) => placesCall<LibraryView>("places_pick", { place }, (p) => p.demoPlacesPick(place));
 
 /** Save a group (a new one has no id). Rejects when no line can be read. */
 export const placesGroupSave = (group: GroupInput) =>
   placesCall<PlacesAdded>("places_group_save", { group }, (p) => p.demoPlacesGroupSave(group));
+/** What adding to a group did: the library after, and how many came in. */
+export type PlacesGroupAdded = { view: LibraryView; added: number };
+/** More proxies for a group: lines, and saved proxies by their ids (their lines read by the app). */
+export const placesGroupAdd = (id: string, lines: string[], ids: string[]) =>
+  placesCall<PlacesGroupAdded>("places_group_add", { id, lines, ids }, (p) => p.demoPlacesGroupAdd(id, lines, ids));
+/** A new group out of saved proxies, their lines read by the app (the window never holds one). */
+export const placesGroupFrom = (ids: string[], name: string) =>
+  placesCall<PlacesAdded>("places_group_from", { ids, name }, (p) => p.demoPlacesGroupFrom(ids, name));
 
 export const placesGroupForget = (id: string) =>
   placesCall<LibraryView>("places_group_forget", { id }, (p) => p.demoPlacesGroupForget(id));
@@ -525,30 +512,6 @@ export async function connectStatus(): Promise<ConnectStatus> {
   return invoke<ConnectStatus>("connect_status");
 }
 
-/** Every country the free pool has proxies in, the most first. */
-export async function freeCountries(): Promise<FreeCountry[]> {
-  if (!isTauri()) return (await import("./previewConnect")).demoFreeCountries();
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<FreeCountry[]>("free_countries");
-}
-
-/** The free proxies of a country (empty or null: anywhere), best first, not
-    tested yet. Rejects with the pool's reason, such as a used-up quota. */
-export async function freeList(country: string | null, socks5: boolean): Promise<FreeExit[]> {
-  if (!isTauri()) return (await import("./previewConnect")).demoFreeList(country, socks5);
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<FreeExit[]>("free_list", { country: country || null, socks5 });
-}
-
-/** Test one free proxy the way Connect uses it: HProxy's own HTTPS page
-    through it, certificates checked, 10 seconds at most. A proxy that fails
-    resolves with `ok: false` and the reason in words; it never rejects. */
-export async function freeTest(host: string, port: number, socks5: boolean): Promise<FreeTest> {
-  if (!isTauri()) return (await import("./previewConnect")).demoFreeTest(host, port);
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<FreeTest>("free_test", { host, port, socks5 });
-}
-
 /** One resolver the DNS leak test saw. Mirrors `LeakResolver` in src-tauri/src/connect.rs. */
 export type LeakResolver = {
   ip: string;
@@ -617,7 +580,7 @@ export async function zoneStatus(): Promise<ZoneStatus> {
   return invoke<ZoneStatus>("timezone_status");
 }
 
-/** Switch to a different upstream: the next in the list, or a fresh free exit. */
+/** Switch to a different upstream: the next proxy of the group in use. */
 export async function connectRotate(): Promise<ConnectStatus> {
   if (!isTauri()) return (await import("./previewConnect")).demoConnectRotate();
   const { invoke } = await import("@tauri-apps/api/core");
@@ -645,12 +608,40 @@ export async function connectProbe(): Promise<ConnectStatus> {
   return invoke<ConnectStatus>("connect_probe");
 }
 
+/** What was copied last. The browser preview takes a pretend list from its address ("#copied=1000"), so adding can be
+    tried without one; rejects where the clipboard may not be read. */
+export async function readCopied(): Promise<string> {
+  if (!isTauri()) {
+    const n = Number(new URLSearchParams(window.location.hash.slice(1)).get("copied"));
+    if (n > 0) return (await import("./previewPlaces")).demoCopied(n);
+  }
+  return navigator.clipboard.readText();
+}
+
 /** Copy text to the clipboard (works in the Tauri webview and the browser). */
-export async function copyText(text: string): Promise<void> {
+/** Puts the text on the clipboard and says whether it got there, so a button never says
+    "Copied" for nothing (lib/useCopied.ts). The clipboard API first; where a webview refuses it, the
+    older copy command on a hidden field, which works during the press that asked for it. */
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
+    return true;
   } catch {
-    /* ignore — clipboard may be unavailable */
+    /* refused or missing: the older way below */
+  }
+  try {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.left = "-9999px";
+    document.body.appendChild(field);
+    field.select();
+    const ok = document.execCommand("copy");
+    field.remove();
+    return ok;
+  } catch {
+    return false;
   }
 }
 
@@ -682,11 +673,12 @@ export async function onRelayChanged(cb: (connected: boolean) => void): Promise<
     deleted, down, error (proxy-engine/hproxy-chat, `read`). */
 export type ChatEvent = { kind: string } & Record<string, unknown>;
 
-/** Open the chat; `token` brings the person's own thread back. */
-export async function chatOpen(token: string | null): Promise<void> {
+/** Open the chat; `token` brings the person's own thread back. `anyone`: the window offers no account, so the chat
+    opens for whoever writes, as before the account (lib/accountOffer.ts). */
+export async function chatOpen(token: string | null, anyone: boolean): Promise<void> {
   if (!isTauri()) return (await import("./previewChat")).demoChatOpen();
   const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("chat_open", { token });
+  await invoke("chat_open", { token, anyone });
 }
 
 /** A message; `id` is the window's own, which its acknowledgements carry. Rejects when the chat is not open. */
@@ -707,6 +699,95 @@ export async function chatClose(): Promise<void> {
   if (!isTauri()) return (await import("./previewChat")).demoChatClose();
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("chat_close");
+}
+
+/* ── The Checker's Judges and Your IP (src-tauri/src/check.rs checker_judges, 2026-12-26, look K). */
+
+/** One judge as this computer reaches it, directly; `ms` null when it did not answer. */
+export type JudgeSeen = { name: string; url: string; ms: number | null };
+/** The judges, and the address this computer shows with what the lookup knows of it. */
+export type JudgesSeen = {
+  judges: JudgeSeen[];
+  ip: string | null;
+  about: { country?: string; country_name?: string; city?: string; asn?: number; asn_org?: string; is_datacenter?: boolean } | null;
+};
+
+export async function checkerJudges(own?: string): Promise<JudgesSeen> {
+  if (!isTauri()) {
+    // The preview: our judges answer, and this computer is a home line in Frankfurt (documentation address).
+    await new Promise((r) => setTimeout(r, 700));
+    const jit = () => 20 + Math.round(Math.random() * 40);
+    return {
+      judges: [
+        { name: "Echo", url: "http://echo.hproxy.com:4505/api/free-proxy/echo", ms: jit() },
+        { name: "Echo over HTTPS", url: "https://hproxy.com/api/free-proxy/echo", ms: jit() + 30 },
+        { name: "Trace", url: "http://hproxy.com/cdn-cgi/trace", ms: jit() },
+        { name: "Trace over HTTPS", url: "https://hproxy.com/cdn-cgi/trace", ms: jit() + 25 },
+        ...(own?.trim() ? [{ name: "Your own", url: own.trim(), ms: null }] : []),
+      ],
+      ip: "203.0.113.24",
+      about: { country: "DE", country_name: "Germany", city: "Frankfurt am Main", asn: 3320, asn_org: "Deutsche Telekom", is_datacenter: false },
+    };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<JudgesSeen>("checker_judges", { own: own?.trim() || null });
+}
+
+/* ── The hproxy.com account (src-tauri/src/account.rs, 2026-12-26): signing in happens in the browser, and Help's chat
+   needs it. In a browser, lib/previewAccount.ts stands in. */
+
+/** Whether someone is signed in, and as whom (the window never sees the key). */
+export type AccountView = { signedIn: boolean; email?: string };
+
+export async function accountStatus(): Promise<AccountView> {
+  if (!isTauri()) return (await import("./previewAccount")).demoAccountStatus();
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<AccountView>("account_status");
+}
+
+/** Sign in in the browser: resolves once the app holds its key; rejects with "stopped" when called off. */
+export async function accountSignIn(): Promise<AccountView> {
+  if (!isTauri()) return (await import("./previewAccount")).demoAccountSignIn();
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<AccountView>("account_sign_in");
+}
+
+export async function accountSignInCancel(): Promise<void> {
+  if (!isTauri()) return (await import("./previewAccount")).demoAccountSignInCancel();
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("account_sign_in_cancel");
+}
+
+export async function accountSignOut(): Promise<AccountView> {
+  if (!isTauri()) return (await import("./previewAccount")).demoAccountSignOut();
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<AccountView>("account_sign_out");
+}
+
+/** A profile as the account keeps it (lib/profileSync.ts): its id, name and its own part of the settings. */
+export type RemoteProfile = { id: string; name: string; settings?: Record<string, unknown> };
+/** The account's copy of the app's profiles; `profiles` empty when it never kept any. */
+export type RemoteProfiles = { profiles: RemoteProfile[]; active?: string; updatedAt?: number | null };
+
+/** The account's copy of the profiles; null while nobody is signed in. */
+export async function accountProfilesGet(): Promise<RemoteProfiles | null> {
+  if (!isTauri()) return (await import("./previewAccount")).demoProfilesGet();
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<RemoteProfiles | null>("account_profiles_get");
+}
+
+/** Keep this app's profiles in the account, the whole copy. */
+export async function accountProfilesPut(doc: RemoteProfiles): Promise<RemoteProfiles> {
+  if (!isTauri()) return (await import("./previewAccount")).demoProfilesPut(doc);
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<RemoteProfiles>("account_profiles_put", { doc });
+}
+
+/** Signed in or out from the app's side too (a key revoked on hproxy.com signs the app out). */
+export async function onAccountChanged(cb: (v: AccountView) => void): Promise<() => void> {
+  if (!isTauri()) return (await import("./previewAccount")).onDemoAccount(cb);
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<AccountView>("account-changed", (e) => cb(e.payload));
 }
 
 export async function onChat(cb: (e: ChatEvent) => void): Promise<() => void> {

@@ -86,13 +86,24 @@ try {
 
   // The top stays, and it is the popup's full width.
   check((await js(`document.getElementById("conn").getBoundingClientRect().width`)) === 384, "the top is as wide as the popup", null);
+  /* 1.2.1, "similar to the app itself": the top names where the switch goes, with Change; the list lives
+     in "Where to" behind it, and scrolls there under its title. One height for every view, as the app's
+     window: nothing jumps when Change or the gear is pressed. */
   const before = await js(`document.getElementById("connSwitch").getBoundingClientRect().top`);
-  const list = await js(`(() => { const b = document.getElementById("scroller"); b.scrollTo(0, 1e6); return { top: b.scrollTop, room: b.clientHeight, all: b.scrollHeight }; })()`);
+  const tallMain = await js(`document.getElementById("main").offsetHeight`);
+  check(await js(`!document.getElementById("throughRow").hidden && /Change/.test(document.getElementById("throughRow").textContent)`), "the top names where the switch goes, with Change", null);
+  await js(`document.getElementById("throughRow").click(); true`);
+  await sleep(450);
+  check(await js(`document.getElementById("main").hidden && !document.getElementById("where").hidden`), "Change opens Where to", null);
+  check((await js(`document.getElementById("where").offsetHeight`)) === tallMain, "at the same height", null);
+  const list = await js(`(() => { const b = document.getElementById("whereScroller"); b.scrollTo(0, 1e6); return { top: b.scrollTop, room: b.clientHeight, all: b.scrollHeight }; })()`);
   await sleep(100);
   check(list.top > 500, "the list scrolls by itself", list);
-  check((await js(`document.getElementById("connSwitch").getBoundingClientRect().top`)) === before, "and the switch stays in view", null);
   check((await js(`document.documentElement.scrollHeight <= 600`)), "the page itself is not taller than Chrome's popup", null);
-  check((await js(`document.querySelector(".tabs-band").getBoundingClientRect().top === document.getElementById("scroller").getBoundingClientRect().top`)), "the tabs stay over the list", null);
+  check((await js(`document.querySelector("#where .tabs-band").getBoundingClientRect().top === document.getElementById("whereScroller").getBoundingClientRect().top`)), "the tabs stay over the list", null);
+  await js(`document.getElementById("whereBack").click(); true`);
+  await sleep(450);
+  check((await js(`document.getElementById("connSwitch").getBoundingClientRect().top`)) === before, "and back, the switch where it was", null);
 
   // Settings.
   const tall = await js(`document.getElementById("main").offsetHeight`);

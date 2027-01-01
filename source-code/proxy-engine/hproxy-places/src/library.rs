@@ -103,6 +103,26 @@ pub fn place_words(city: Option<&str>, country: Option<&str>) -> Option<String> 
     }
 }
 
+/// The bytes that went through a place, up and down, since it was saved (the
+/// window's column "Data used"). The app counts them from the relay's own
+/// counters while connected (desktop app, connect.rs).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub up: u64,
+    pub down: u64,
+}
+
+impl Usage {
+    pub fn is_zero(&self) -> bool {
+        self.up == 0 && self.down == 0
+    }
+
+    fn add(&mut self, up: u64, down: u64) {
+        self.up = self.up.saturating_add(up);
+        self.down = self.down.saturating_add(down);
+    }
+}
+
 /// One saved proxy. `line` holds the password and never leaves this crate's
 /// callers on the dialling side.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +147,9 @@ pub struct Proxy {
     /// Anything they keep with it ("Shop account 3").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What went through it so far.
+    #[serde(default, skip_serializing_if = "Usage::is_zero")]
+    pub usage: Usage,
 }
 
 /// How a group moves through its members (the relay's rotation rules).
@@ -187,6 +210,9 @@ pub struct Group {
     pub expires: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What went through it so far, every member together.
+    #[serde(default, skip_serializing_if = "Usage::is_zero")]
+    pub usage: Usage,
 }
 
 /// The place the switch connects to.
@@ -399,6 +425,8 @@ pub struct ProxyView {
     pub expires: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
 }
 
 impl ProxyView {
@@ -437,6 +465,8 @@ pub struct GroupView {
     pub expires: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
 }
 
 /// One member of a group as a screen sees it.
@@ -460,6 +490,25 @@ pub struct LibraryView {
     pub groups: Vec<GroupView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picked: Option<Place>,
+}
+
+fn shown_proxy(p: &Proxy) -> ProxyView {
+    let shown = read_line(&p.line).unwrap_or_else(Shown::unreadable);
+    ProxyView {
+        id: p.id.clone(),
+        name: p.name.clone(),
+        address: shown.address,
+        user: shown.user,
+        scheme: shown.scheme,
+        about: shown.about,
+        added_at: p.added_at,
+        last_used_at: p.last_used_at,
+        uses: p.uses,
+        last: p.last.clone(),
+        expires: p.expires.clone(),
+        note: p.note.clone(),
+        usage: (!p.usage.is_zero()).then_some(p.usage),
+    }
 }
 
 /// A saved proxy's id: FNV-1a over the trimmed line's UTF-16 units, in base
@@ -736,6 +785,7 @@ impl Library {
                     last: None,
                     expires: None,
                     note: None,
+                    usage: Usage::default(),
                 });
             }
             ids.push(id);
@@ -751,6 +801,28 @@ impl Library {
             p.uses += 1;
             p.last_used_at = now;
             self.proxies.insert(0, p);
+        }
+    }
+
+    /// Bytes that went through a saved place since it was counted last. False
+    /// when the place is not saved (any more), or is the free pool.
+    pub fn credit(&mut self, place: &Place, up: u64, down: u64) -> bool {
+        match place {
+            Place::Proxy { id } => match self.proxies.iter_mut().find(|p| &p.id == id) {
+                Some(p) => {
+                    p.usage.add(up, down);
+                    true
+                }
+                None => false,
+            },
+            Place::Group { id } => match self.groups.iter_mut().find(|g| &g.id == id) {
+                Some(g) => {
+                    g.usage.add(up, down);
+                    true
+                }
+                None => false,
+            },
+            Place::Free { .. } => false,
         }
     }
 
@@ -849,6 +921,18 @@ impl Library {
         self.proxies.len() != before
     }
 
+    /// Forget several saved proxies at once, a whole paste or the ones that do not answer, and the pick when it was
+    /// one of them. Returns how many went.
+    pub fn forget_proxies(&mut self, ids: &[String]) -> usize {
+        let going: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let before = self.proxies.len();
+        self.proxies.retain(|p| !going.contains(p.id.as_str()));
+        if matches!(&self.picked, Some(Place::Proxy { id: picked }) if going.contains(picked.as_str())) {
+            self.picked = None;
+        }
+        before - self.proxies.len()
+    }
+
     /// Keep what the last check or probe of `id` found.
     pub fn set_verdict(&mut self, id: &str, verdict: Verdict) -> bool {
         match self.proxies.iter_mut().find(|p| p.id == id) {
@@ -864,11 +948,14 @@ impl Library {
     /// top. Lines are trimmed, blanks and repeats dropped, unreadable ones left
     /// out. Returns its id.
     pub fn save_group(&mut self, input: GroupInput, now: u64) -> Result<String, String> {
+        // No lines at all is a group to fill later (the Proxies page's New group, 2026-12-27: not everyone has the
+        // proxies at hand when making it); lines given of which none can be read are refused.
+        let given = input.lines.iter().any(|l| !l.trim().is_empty());
         let lines: Vec<String> = clean_lines(&input.lines, MAX_GROUP_LINES)
             .into_iter()
             .filter(|l| hproxy_probe::line::parse(l).is_ok())
             .collect();
-        if lines.is_empty() {
+        if lines.is_empty() && given {
             return Err("none of the lines can be read as a proxy".into());
         }
         let n = if input.rule.takes_n() {
@@ -906,9 +993,45 @@ impl Library {
                 summary,
                 expires: None,
                 note: None,
+                usage: Usage::default(),
             },
         );
         Ok(id)
+    }
+
+    /// More proxies for group `id`, after the ones it has (its page's Paste, Load a file and Pick from My proxies,
+    /// 2026-12-27): the readable lines only, none it has already, up to the most a group holds. How many came in; lines
+    /// given of which none can be read are refused.
+    pub fn add_to_group(&mut self, id: &str, more: &[String]) -> Result<usize, String> {
+        let readable: Vec<String> = clean_lines(more, MAX_GROUP_LINES)
+            .into_iter()
+            .filter(|l| hproxy_probe::line::parse(l).is_ok())
+            .collect();
+        let g = self
+            .groups
+            .iter_mut()
+            .find(|g| g.id == id)
+            .ok_or_else(|| "that group is not here any more".to_string())?;
+        if readable.is_empty() {
+            return Err(if more.iter().any(|l| !l.trim().is_empty()) {
+                "none of the lines can be read as a proxy".into()
+            } else {
+                "there was nothing to add".into()
+            });
+        }
+        let mut has: HashSet<String> = g.lines.iter().cloned().collect();
+        let room = MAX_GROUP_LINES.saturating_sub(g.lines.len());
+        let fresh: Vec<String> = readable
+            .into_iter()
+            .filter(|l| has.insert(l.clone()))
+            .take(room)
+            .collect();
+        let added = fresh.len();
+        if added > 0 {
+            g.lines.extend(fresh);
+            g.summary = summarise(&g.lines);
+        }
+        Ok(added)
     }
 
     /// Forget a group, and the pick when it was this one.
@@ -950,8 +1073,8 @@ impl Library {
     /// What the switch connects to, the app's big button and the tray's Connect alike (since
     /// 2026-10-18): the pick, when it is one of yours and
     /// still here (a connect makes its place the pick); else the place used last; else the proxy
-    /// or group added last. Never a free proxy: with none of yours, nothing, and the app asks
-    /// for proxies first. desktop-app/src/lib/places.ts (`firstPlace`) says the same for the window.
+    /// or group added last, and of a list added at once the fastest that works (since 2026-12-20).
+    /// Never a free proxy: with none of yours, nothing, and the app asks for proxies first. desktop-app/src/lib/places.ts (`firstPlace`) says the same for the window.
     pub fn switch_place(&self) -> Option<Place> {
         match &self.picked {
             Some(Place::Proxy { id }) if self.proxy(id).is_some() => return self.picked.clone(),
@@ -992,7 +1115,25 @@ impl Library {
                         .map(|g| (g.added_at, Place::Group { id: g.id.clone() })),
                 )
                 .collect();
-            newest(added)
+            let last = newest(added)?;
+            let Place::Proxy { id } = &last else {
+                return Some(last);
+            };
+            let at = self.proxy(id)?.added_at;
+            // The first of the fastest, as the window counts them.
+            let works = self
+                .proxies
+                .iter()
+                .filter(|p| p.added_at == at)
+                .filter_map(|p| {
+                    p.last
+                        .as_ref()
+                        .filter(|v| v.ok)
+                        .map(|v| (v.latency_ms.unwrap_or(u64::MAX), p))
+                })
+                .min_by_key(|(ms, _)| *ms)
+                .map(|(_, p)| Place::Proxy { id: p.id.clone() });
+            Some(works.unwrap_or(last))
         })
     }
 
@@ -1027,6 +1168,7 @@ impl Library {
                 last: p.last,
                 expires: None,
                 note: None,
+                usage: Usage::default(),
             });
         }
         for l in old.lists {
@@ -1059,6 +1201,7 @@ impl Library {
                 summary,
                 expires: None,
                 note: None,
+                usage: Usage::default(),
             });
         }
         self.picked = match old.target {
@@ -1083,30 +1226,16 @@ impl Library {
         true
     }
 
+    /// One saved proxy as a screen sees it: never its password. A test of one asks for this, so testing ten
+    /// thousand does not read the whole library ten thousand times.
+    pub fn proxy_view(&self, id: &str) -> Option<ProxyView> {
+        self.proxy(id).map(shown_proxy)
+    }
+
     /// The whole library as a screen sees it: never a password.
     pub fn view(&self) -> LibraryView {
         LibraryView {
-            proxies: self
-                .proxies
-                .iter()
-                .map(|p| {
-                    let shown = read_line(&p.line).unwrap_or_else(Shown::unreadable);
-                    ProxyView {
-                        id: p.id.clone(),
-                        name: p.name.clone(),
-                        address: shown.address,
-                        user: shown.user,
-                        scheme: shown.scheme,
-                        about: shown.about,
-                        added_at: p.added_at,
-                        last_used_at: p.last_used_at,
-                        uses: p.uses,
-                        last: p.last.clone(),
-                        expires: p.expires.clone(),
-                        note: p.note.clone(),
-                    }
-                })
-                .collect(),
+            proxies: self.proxies.iter().map(shown_proxy).collect(),
             groups: self
                 .groups
                 .iter()
@@ -1122,6 +1251,7 @@ impl Library {
                     summary: g.summary.clone(),
                     expires: g.expires.clone(),
                     note: g.note.clone(),
+                    usage: (!g.usage.is_zero()).then_some(g.usage),
                 })
                 .collect(),
             picked: self.picked.clone(),
@@ -1295,6 +1425,24 @@ mod tests {
             proxy(&b),
             "none used yet: the first of the batch added last"
         );
+        let said = |ok: bool, ms: u64| Verdict {
+            ok,
+            latency_ms: Some(ms),
+            at: 3,
+            ..Verdict::default()
+        };
+        let third = proxy_id("198.51.100.3:8080");
+        lib.set_verdict(&b, said(false, 10));
+        lib.set_verdict(&a, said(true, 5));
+        assert_eq!(
+            lib.switch_place(),
+            proxy(&b),
+            "none of that batch works yet: still its first"
+        );
+        lib.set_verdict(&third, said(true, 90));
+        assert_eq!(lib.switch_place(), proxy(&third), "the one of that batch that works");
+        lib.set_verdict(&b, said(true, 40));
+        assert_eq!(lib.switch_place(), proxy(&b), "the fastest of them");
         lib.proxy_used(&a, 5);
         assert_eq!(lib.switch_place(), proxy(&a), "the one used last");
         let free = Place::Free {
@@ -1371,6 +1519,28 @@ mod tests {
     }
 
     #[test]
+    fn ten_thousand_go_in_and_come_out_at_once() {
+        let mut lib = Library::default();
+        let many: Vec<String> = (0..MAX_PROXIES)
+            .map(|i| format!("gate.example.com:{}:user{i}:pw{i}", 1024 + i))
+            .collect();
+        let started = std::time::Instant::now();
+        let ids = lib.add_proxies(&many, 1);
+        assert_eq!(ids.len(), MAX_PROXIES);
+        lib.pick(Some(Place::Proxy { id: ids[3].clone() })).unwrap();
+        assert_eq!(
+            lib.proxy_view(&ids[9_999]).map(|p| p.address).as_deref(),
+            Some("gate.example.com:11023")
+        );
+        assert_eq!(lib.forget_proxies(&ids[..9_000]), 9_000);
+        assert_eq!(lib.picked, None, "the pick went with them");
+        assert_eq!(lib.view().proxies.len(), 1_000);
+        assert_eq!(lib.forget_proxies(&ids[..9_000]), 0, "gone ones are not counted again");
+        // One pass each, not one per proxy: a debug build does it in well under this.
+        assert!(started.elapsed().as_secs() < 20);
+    }
+
+    #[test]
     fn a_group_keeps_readable_lines_and_says_what_its_members_share() {
         let mut lib = Library::default();
         let members: Vec<String> = (0..3)
@@ -1425,6 +1595,44 @@ mod tests {
         assert_eq!(lib.groups.len(), 1);
         assert_eq!(lib.group(&id).unwrap().lines.len(), 2);
         assert!(lib.save_group(input(None, &["nope"]), 3).is_err());
+    }
+
+    #[test]
+    fn a_group_can_start_empty_and_take_its_proxies_later() {
+        let mut lib = Library::default();
+        let empty = GroupInput {
+            id: None,
+            name: "Later".into(),
+            lines: lines(&["", "  "]),
+            rule: Rule::OnFailure,
+            n: None,
+        };
+        let id = lib
+            .save_group(empty, 1)
+            .expect("nothing given is a group to fill later");
+        assert_eq!(lib.group(&id).unwrap().lines.len(), 0);
+        assert_eq!(lib.view().groups[0].size, 0);
+        assert_eq!(
+            lib.add_to_group(&id, &lines(&[A, B, A])).unwrap(),
+            2,
+            "a line twice comes in once"
+        );
+        assert_eq!(
+            lib.add_to_group(&id, &lines(&[B])).unwrap(),
+            0,
+            "one it has already does not come in again"
+        );
+        assert_eq!(
+            lib.group(&id).unwrap().lines,
+            lines(&[A, B]),
+            "after the ones it had, in order"
+        );
+        assert!(
+            lib.add_to_group(&id, &lines(&["nope"])).is_err(),
+            "nothing readable is refused"
+        );
+        assert!(lib.add_to_group(&id, &[]).is_err(), "nothing at all adds nothing");
+        assert!(lib.add_to_group("gone", &lines(&[A])).is_err());
     }
 
     #[test]
@@ -1792,5 +2000,38 @@ mod tests {
         json["somethingNewer"] = serde_json::json!(true);
         let back: Library = serde_json::from_value(json).unwrap();
         assert_eq!(back, lib);
+    }
+
+    #[test]
+    fn credit_adds_what_went_through_a_saved_place_and_nothing_else() {
+        let mut lib = Library::default();
+        let id = lib.add_proxies(&["198.51.100.7:8080".to_string()], 1).remove(0);
+        let place = Place::Proxy { id: id.clone() };
+        assert!(lib.credit(&place, 100, 2_000));
+        assert!(lib.credit(&place, 50, 1_000));
+        assert_eq!(lib.proxy(&id).unwrap().usage, Usage { up: 150, down: 3_000 });
+        assert_eq!(lib.view().proxies[0].usage, Some(Usage { up: 150, down: 3_000 }));
+        assert!(!lib.credit(&Place::Proxy { id: "gone".into() }, 1, 1));
+        assert!(!lib.credit(
+            &Place::Free {
+                country: String::new(),
+                socks5: false,
+                exit: None,
+                exit_country: None
+            },
+            1,
+            1
+        ));
+    }
+
+    #[test]
+    fn a_place_that_carried_nothing_says_nothing_and_an_older_file_reads() {
+        let mut lib = Library::default();
+        lib.add_proxies(&["198.51.100.8:8080".to_string()], 1);
+        assert_eq!(lib.view().proxies[0].usage, None);
+        let json = serde_json::to_value(&lib).unwrap();
+        assert!(json["proxies"][0].get("usage").is_none(), "a zero count is not written");
+        let back: Library = serde_json::from_value(json).unwrap();
+        assert!(back.proxies[0].usage.is_zero());
     }
 }

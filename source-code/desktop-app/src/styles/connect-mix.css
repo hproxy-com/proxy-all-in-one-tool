@@ -423,9 +423,6 @@
   width: 24px;
   height: 24px;
 }
-.mix-tile[data-kind="free"] {
-  color: #f5b83d;
-}
 .mix-tile[data-kind="add"] {
   color: var(--accent-ink);
 }

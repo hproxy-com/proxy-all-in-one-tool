@@ -41,8 +41,6 @@ use hproxy_api::usage::Event;
 use hproxy_connection::health::{probe_url_from, Health};
 use hproxy_connection::{routing_of, Built, Change, Connection, ProbePolicy, Share};
 use hproxy_places::Place;
-use hproxy_relay::pool::Pool;
-use hproxy_relay::upstream::Upstream;
 use hproxy_relay::{Login, StatsSnapshot};
 use hproxy_system::{ProxySetting, RestoreOutcome, Snapshot, Support};
 use serde::Serialize;
@@ -67,6 +65,16 @@ pub struct RelayState {
     whole_computer: AtomicBool,
     /// The proxy stopped answering (`STOPPED_AFTER`) and has not come back.
     stopped: AtomicBool,
+    /// What of the relay's byte counters was credited to a place already (`credit_usage`).
+    credited: Mutex<Credited>,
+}
+
+/// The relay's counters as last credited: which run (its start), how many bytes up and down.
+#[derive(Default)]
+struct Credited {
+    run: Option<u64>,
+    up: u64,
+    down: u64,
 }
 
 /// What the connection changed on this computer.
@@ -104,6 +112,7 @@ impl RelayState {
             kill_switch: AtomicBool::new(true),
             whole_computer: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
+            credited: Mutex::new(Credited::default()),
         }
     }
 
@@ -155,10 +164,44 @@ fn heard(app: &AppHandle, change: Change) {
 /// A probe's answer: the row of a saved proxy, the kill switch, and the exit's
 /// zone handed to the time zone match (timezone.rs) while it is on, off the
 /// async threads because Windows' `tzutil` blocks.
+/// What went through the relay since it was counted last, credited to the saved place it went through (the window's
+/// "Data used"). Called with every probe while connected (about every twenty seconds), right before a move to another
+/// place, and with `now` at a stop and when the app closes. A new run counts from zero.
+fn credit_usage(app: &AppHandle, state: &RelayState, now: bool) {
+    let s = state.connection.status();
+    let (Some(place), Some(stats)) = (s.place, s.stats) else {
+        return;
+    };
+    // Credited right before every move, so what came since went through the place connected now (but for the
+    // seconds a move takes to test the new place).
+    let (up, down) = {
+        let mut c = state.credited.lock().unwrap_or_else(|e| e.into_inner());
+        if c.run != s.started_at_ms {
+            *c = Credited {
+                run: s.started_at_ms,
+                up: 0,
+                down: 0,
+            };
+        }
+        let up = stats.bytes_up.saturating_sub(c.up);
+        let down = stats.bytes_down.saturating_sub(c.down);
+        c.up = stats.bytes_up;
+        c.down = stats.bytes_down;
+        (up, down)
+    };
+    if up == 0 && down == 0 {
+        return;
+    }
+    if let Some(places) = app.try_state::<PlacesState>() {
+        places.credit(&place, up, down, now);
+    }
+}
+
 async fn took_probe(app: &AppHandle, h: Health) {
     let Some(state) = app.try_state::<RelayState>() else {
         return;
     };
+    credit_usage(app, &state, false);
     // A probe through a saved proxy is also the freshest word on it: its row
     // shows what the last probe found (places.rs keeps it).
     if let Some(Place::Proxy { id }) = state.connection.place() {
@@ -411,6 +454,8 @@ fn count_place(app: &AppHandle, place: &Place, system_proxy: bool) {
 /// title bar's close button, a quit from the OS, a process asked to end.
 pub fn restore_on_exit(app: &AppHandle) {
     let state = app.state::<RelayState>();
+    // What went through since the last probe, while the counters are still there (written by the flush after).
+    credit_usage(app, &state, true);
     state.connection.stop_now();
     // The time zone, even when no relay runs any more, and only once the relay
     // is down, so a probe still finishing cannot match it again.
@@ -595,6 +640,8 @@ pub async fn start_place(
         addr.set_port(0);
     }
 
+    // A move while connected keeps the relay and its counters: what went through until now was the place it leaves.
+    credit_usage(app, &state, false);
     let started = state.connection.start(place.clone(), built, addr, member).await?;
     let listen_on: SocketAddr = started
         .listen
@@ -748,97 +795,6 @@ pub fn connect_status(state: State<'_, RelayState>) -> ConnectStatus {
     status_now(&state, None)
 }
 
-/// How many free exits the Free tab lists for a country.
-const FREE_LIST_SIZE: usize = 24;
-
-/// One free exit on the Free tab's list, as the pool describes it.
-#[derive(Serialize)]
-pub struct FreeExit {
-    pub host: String,
-    pub port: u16,
-    pub country: String,
-    pub city: String,
-    pub network: String,
-    pub latency_ms: Option<i64>,
-}
-
-/// A country's free exits, best first, untested: the window tests each one
-/// with `free_test` and shows the result on its row.
-#[tauri::command]
-pub async fn free_list(country: Option<String>, socks5: bool) -> Result<Vec<FreeExit>, String> {
-    let pool = Pool::new(country, hproxy_connection::source::scheme_of(socks5))?;
-    Ok(pool
-        .list(FREE_LIST_SIZE)
-        .await?
-        .into_iter()
-        .map(|e| FreeExit {
-            host: e.upstream.host,
-            port: e.upstream.port,
-            country: e.country,
-            city: e.city,
-            network: e.network,
-            latency_ms: e.latency_ms,
-        })
-        .collect())
-}
-
-/// One country of the free pool on the Free tab's country menu.
-#[derive(Serialize)]
-pub struct FreeCountry {
-    pub code: String,
-    /// Exits of every protocol, untested.
-    pub count: u64,
-}
-
-/// Every country the free pool has exits in, the most first: the Free tab's
-/// country menu (`hproxy_relay::pool::countries`).
-#[tauri::command]
-pub async fn free_countries() -> Result<Vec<FreeCountry>, String> {
-    Ok(hproxy_relay::pool::countries()
-        .await?
-        .into_iter()
-        .map(|c| FreeCountry {
-            code: c.code,
-            count: c.count,
-        })
-        .collect())
-}
-
-/// Whether one free exit relays, tested from this computer.
-#[derive(Serialize)]
-pub struct FreeTest {
-    pub ok: bool,
-    /// How long the test took, when it worked.
-    pub ms: Option<u32>,
-    /// Why not, in words, when it did not.
-    pub why: Option<String>,
-}
-
-/// Test one free exit the way Connect would use it: our own HTTPS page through
-/// it, certificates checked (`hproxy_relay::pool::test`).
-#[tauri::command]
-pub async fn free_test(host: String, port: u16, socks5: bool) -> FreeTest {
-    let up = Upstream {
-        scheme: hproxy_connection::source::scheme_of(socks5),
-        host,
-        port,
-        auth: None,
-        via: None,
-    };
-    match hproxy_relay::pool::test(&up).await {
-        Ok(ms) => FreeTest {
-            ok: true,
-            ms: Some(ms),
-            why: None,
-        },
-        Err(why) => FreeTest {
-            ok: false,
-            ms: None,
-            why: Some(why),
-        },
-    }
-}
-
 /// What follows every move within the place connected through (Next IP, Back,
 /// a member picked): the probe that shows where the move went, and the tray told.
 async fn moved(app: &AppHandle, state: &RelayState) -> ConnectStatus {
@@ -928,6 +884,8 @@ pub fn system_proxy_current() -> Result<ProxySetting, String> {
 }
 
 async fn stop_running(app: &AppHandle, state: &RelayState) -> Option<String> {
+    // The last bytes of this connection, before its counters go.
+    credit_usage(app, state, true);
     // The system setting goes back BEFORE the relay stops, so no program
     // is ever pointed at a port with nothing behind it.
     let notice = {
@@ -983,6 +941,7 @@ mod tests {
             summary: Default::default(),
             expires: None,
             note: None,
+            usage: Default::default(),
         });
         (PlacesState::with(lib), proxy_id, "g1".into())
     }
@@ -1035,6 +994,16 @@ mod tests {
             Err(e) => e,
         };
         assert!(err.contains("none of the lines"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn an_empty_group_asks_for_proxies_first() {
+        let (places, _, group) = places_with("198.51.100.9:8080", &[], Rule::OnFailure);
+        let err = match build_source(&places, &Place::Group { id: group }).await {
+            Ok(_) => panic!("an empty group has nothing to connect through"),
+            Err(e) => e,
+        };
+        assert!(err.contains("no proxies yet"), "{err}");
     }
 
     #[tokio::test]

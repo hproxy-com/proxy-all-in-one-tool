@@ -1,0 +1,178 @@
+/* The hproxy.com account (2026-12-26, components/account/SignIn.tsx): the side bar's steady line, the tab bar's
+   button, Help's sign-in bar. Nothing see-through: words, a hairline, a solid blue button. */
+
+.acct-btn {
+  flex: none;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--digi);
+  border-radius: 10px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+.acct-btn.is-quiet {
+  border-color: var(--hairline);
+  background: var(--canvas);
+  color: var(--ink);
+}
+.acct-btn.is-quiet:hover {
+  border-color: var(--ink-mute);
+}
+.acct-btn--bar {
+  height: 32px;
+  margin-right: 6px;
+}
+
+/* Over every page while signed out (round 2): our blue, full strength, a white button; it keeps asking. */
+.acct-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin: 0 24px 10px;
+  padding: 12px 12px 12px 22px;
+  border-radius: 16px;
+  background: var(--digi);
+  color: #ffffff;
+}
+html:not([data-shell="side"]) .acct-bar {
+  margin-top: 8px;
+}
+.acct-bar-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+.acct-bar-words b {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.acct-bar-words span {
+  font-size: 14px;
+  font-weight: 600;
+  color: #dbe6ff;
+}
+.acct-bar .acct-btn {
+  height: 42px;
+  padding: 0 22px;
+  border-color: #ffffff;
+  background: #ffffff;
+  color: var(--digi);
+  font-size: 14.5px;
+}
+.acct-bar .acct-btn.is-quiet {
+  border-color: #ffffff;
+  background: var(--digi);
+  color: #ffffff;
+}
+@media (max-width: 640px) {
+  .acct-bar {
+    margin: 0 12px 8px;
+    padding: 10px 10px 10px 16px;
+  }
+  .acct-bar-words span {
+    display: none;
+  }
+}
+
+/* Help: where the box to write is for a person signed in. */
+.acct-help {
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+html[data-shell="side"] .acct-help {
+  min-height: 54px;
+  padding: 8px 8px 8px 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+}
+.acct-help-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.acct-error {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger, #c0362c);
+}
+
+/* ---------- The sign-in bar's B and C (2026-12-27) ----------
+   A strip from edge to edge under the window's own strip, square, one line: the words on the left, the button on the
+   right. B in orange (white words read at 4.6 to 1), C in our blue. */
+.acct-bar:is([data-look="B"], [data-look="C"]) {
+  min-height: 54px;
+  margin: 0;
+  padding: 8px 14px 8px 24px;
+  border-radius: 0;
+}
+html:not([data-shell="side"]) .acct-bar:is([data-look="B"], [data-look="C"]) {
+  margin-top: 0;
+}
+.acct-bar[data-look="B"] {
+  background: #cc4a0e;
+}
+.acct-bar:is([data-look="B"], [data-look="C"]) .acct-bar-words {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.acct-bar:is([data-look="B"], [data-look="C"]) .acct-bar-words b {
+  font-size: 15.5px;
+}
+.acct-bar:is([data-look="B"], [data-look="C"]) .acct-bar-words span {
+  font-size: 14px;
+  color: #ffffff;
+}
+.acct-bar[data-look="B"] .acct-btn {
+  height: 38px;
+  color: #a3390a;
+}
+.acct-bar[data-look="C"] .acct-btn {
+  height: 38px;
+}
+.acct-bar[data-look="B"] .acct-btn.is-quiet {
+  background: #cc4a0e;
+  color: #ffffff;
+}
+
+/* B as picked (2026-12-29): hung from the top of the page (square above, round below), in the page's width, one big line
+   and the button, the same room above and below them. */
+.acct-bar[data-look="B"] {
+  min-height: 0;
+  margin: 0 24px 12px;
+  padding: 12px 12px 12px 24px;
+  border-radius: 0 0 16px 16px;
+}
+.acct-bar[data-look="B"] .acct-bar-words b {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+@media (max-width: 640px) {
+  .acct-bar[data-look="B"] {
+    margin: 0 12px 10px;
+    padding: 10px 10px 10px 16px;
+  }
+  .acct-bar[data-look="B"] .acct-bar-words b {
+    font-size: 16px;
+  }
+}

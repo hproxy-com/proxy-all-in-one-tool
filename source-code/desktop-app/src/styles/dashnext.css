@@ -1,0 +1,1041 @@
+/* The Dashboard's whole new pages H, I and J (components/connect/DashNext.tsx, 2026-12-26).
+   Solid fills only: our blue, the page's own surface, white words on blue. A card is the surface (white: the page's white
+   with a hairline), a button is our blue or a hairline, a hover moves a line or the words, never a tint. */
+
+.nx {
+  --nx-card: var(--canvas);
+  --nx-edge: var(--bar);
+  --nx-pop: var(--canvas);
+}
+[data-theme="midnight"] .nx {
+  --nx-card: var(--surface);
+  --nx-edge: var(--surface);
+  --nx-pop: var(--raised);
+}
+
+/* ---------- Shared: the state, the facts, buttons, the search, the places ---------- */
+.nx-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-mute);
+}
+.nx-state i {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ink-soft);
+}
+.nx-state em {
+  font-style: normal;
+  font-weight: 750;
+  color: var(--ink);
+}
+[data-phase="on"]:not([data-failing]) .nx-state i,
+[data-phase="rotating"] .nx-state i,
+[data-phase="switching"] .nx-state i {
+  background: var(--ok);
+}
+[data-phase="connecting"] .nx-state i {
+  background: var(--digi);
+}
+:is([data-failing], [data-failed]) .nx-state i {
+  background: var(--danger);
+}
+:is([data-failing], [data-failed]) .nx-state {
+  color: var(--danger);
+}
+
+.nx-facts {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.nx-facts[data-bad] > span {
+  color: var(--danger);
+}
+.nx-fact {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-mute);
+  font: inherit;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+.nx-fact:hover {
+  color: var(--ink);
+}
+.nx-fact[data-copied="yes"] {
+  color: var(--ok);
+}
+.nx-fact:disabled {
+  cursor: default;
+}
+
+.nx-btn {
+  display: inline-flex;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--nx-card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.nx-btn:hover {
+  border-color: var(--ink-soft);
+}
+.nx-btn:disabled {
+  color: var(--ink-mute);
+  cursor: default;
+}
+.nx-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.nx-btn.is-small {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+.nx-btn.is-main,
+.nx-btn.is-main:hover {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+
+.nx-search {
+  display: flex;
+  min-width: 0;
+  height: 40px;
+  flex: 0 1 300px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--field, var(--canvas));
+  color: var(--ink-mute);
+  cursor: text;
+}
+.nx-search:focus-within {
+  border-color: var(--digi);
+}
+.nx-search svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.nx-search input {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  outline: none;
+}
+.nx-search input::placeholder {
+  color: var(--ink-soft);
+}
+
+.nx-place {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--nx-edge);
+  border-radius: 14px;
+  background: var(--nx-card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.nx-place:hover {
+  border-color: var(--ink-soft);
+}
+.nx-place > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink-mute);
+}
+.nx-place-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.nx-place-words b {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-place-words small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.nx-place[data-bad] small {
+  color: var(--danger);
+}
+
+.nx-recent {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 12px;
+}
+.nx-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nx-recent-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.nx-recent-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+
+.nx-mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  color: var(--ink-mute);
+}
+.nxi-end .speed,
+.nx-place .speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ---------- H: one big button ---------- */
+.nx[data-look="H"] .nx-recent {
+  width: min(100%, 920px);
+  margin: 0 auto;
+}
+.nxh-stage {
+  display: flex;
+  min-height: clamp(400px, 60vh, 600px);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(18px, 3vh, 28px);
+  padding: 12px 0;
+  text-align: center;
+}
+.nxh-stage .nx-state {
+  font-size: 17px;
+}
+.nxh-go {
+  display: grid;
+  width: clamp(168px, 22vh, 220px);
+  aspect-ratio: 1;
+  place-items: center;
+  padding: 0 18px;
+  border: 8px solid var(--digi);
+  border-radius: 50%;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: clamp(22px, 2.6vh, 27px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+.nxh-go:hover {
+  border-color: var(--digi-hover);
+  background: var(--digi-hover);
+}
+.nxh-go:active {
+  transform: scale(0.98);
+}
+/* Connected: the button stands back, a green ring says it holds; a proxy that stopped turns the ring red. */
+.nxh-go:is([data-phase="on"], [data-phase="rotating"], [data-phase="switching"], [data-phase="leaving"]),
+.nxh-go:is([data-phase="on"], [data-phase="rotating"], [data-phase="switching"], [data-phase="leaving"]):hover {
+  border-color: var(--ok);
+  background: var(--nx-card);
+  color: var(--ink);
+}
+[data-failing] .nxh-go,
+[data-failing] .nxh-go:hover {
+  border-color: var(--danger);
+}
+.nxh-go[data-phase="connecting"],
+.nxh-go[data-phase="connecting"]:hover {
+  border-color: var(--digi);
+  background: var(--nx-card);
+  color: var(--ink);
+}
+.nxh-go:disabled {
+  cursor: default;
+}
+.nxh-place {
+  display: flex;
+  width: min(100%, 560px);
+  align-items: center;
+  gap: 14px;
+  padding: 16px 16px 16px 20px;
+  border: 1px solid var(--nx-edge);
+  border-radius: 18px;
+  background: var(--nx-card);
+  text-align: left;
+}
+.nxh-place > .ux-flag > span {
+  width: 30px;
+  height: 22px;
+}
+.nxh-place-words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+}
+.nxh-place-words > b {
+  overflow: hidden;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- I: your list is the page ---------- */
+.nxi-bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--nx-edge);
+  border-radius: 18px;
+  background: var(--nx-card);
+}
+.nxi-now {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+}
+.nxi-place {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(21px, 1cqi + 13px, 26px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.nxi-place span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nxi-place .ux-flag > span {
+  width: 28px;
+  height: 20px;
+}
+.nxi-switch {
+  position: relative;
+  width: 76px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 22px;
+  background: var(--track);
+  cursor: pointer;
+  transition: background-color 180ms ease;
+}
+.nxi-switch i {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nxi-switch[aria-checked="true"] {
+  background: var(--digi);
+}
+.nxi-switch[aria-checked="true"] i {
+  transform: translateX(32px);
+}
+[data-failing] .nxi-switch[aria-checked="true"] {
+  background: var(--danger);
+}
+.nxi-switch:disabled {
+  cursor: default;
+}
+
+.nxi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.nxi-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.nxi-head h2 {
+  margin: 0 auto 0 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.nxi-head h2 span {
+  margin-left: 6px;
+  font-weight: 700;
+  color: var(--ink-mute);
+}
+.nxi-kind {
+  margin: 8px 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ink-mute);
+}
+.nxi-none {
+  margin: 4px 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.nxi-rows {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--nx-edge);
+  border-radius: 16px;
+  background: var(--nx-card);
+}
+.nxi-row {
+  display: grid;
+  min-height: 62px;
+  grid-template-columns: 18px 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px;
+  border: 0;
+  border-top: 1px solid var(--divider, var(--hairline));
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nxi-row:first-child {
+  border-top: 0;
+}
+.nxi-row:hover .nxi-words b {
+  color: var(--accent-ink);
+}
+.nxi-row[data-in-use] {
+  box-shadow: inset 3px 0 0 var(--digi);
+}
+.nxi-row > svg {
+  width: 20px;
+  height: 20px;
+  justify-self: center;
+  color: var(--ink-mute);
+}
+.nxi-dot {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 2px solid var(--bar);
+  border-radius: 50%;
+  transition: border-width 140ms ease;
+}
+.nxi-row[data-in-use] .nxi-dot {
+  border: 6px solid var(--digi);
+}
+.nxi-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+.nxi-words b {
+  overflow: hidden;
+  font-size: 15.5px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+.nxi-words small {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nxi-end {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-mute);
+  white-space: nowrap;
+}
+.nxi-row[data-bad] .nxi-end {
+  color: var(--danger);
+}
+
+/* ---------- J: the map with one card ---------- */
+.nxj-find {
+  position: relative;
+  z-index: 3;
+}
+.nxj-find .nx-search {
+  width: 100%;
+  height: 50px;
+  border-radius: 14px;
+}
+.nxj-find .nx-search input {
+  font-size: 15.5px;
+}
+.nxj-found {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--bar);
+  border-radius: 14px;
+  background: var(--nx-pop);
+  box-shadow: 0 18px 40px #00000040;
+}
+.nxj-found .nx-place {
+  border-color: var(--nx-pop);
+  background: var(--nx-pop);
+}
+.nxj-found .nx-place:hover {
+  border-color: var(--ink-soft);
+}
+.nxj-map {
+  position: relative;
+  display: flex;
+  min-height: clamp(340px, 58vh, 600px);
+  align-items: flex-end;
+  overflow: hidden;
+  padding: clamp(14px, 1.6cqi, 26px);
+  border: 1px solid var(--nx-edge);
+  border-radius: 22px;
+  background: var(--nx-card);
+}
+.nxj-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.nxj-map .ux-map {
+  --card: var(--nx-card);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: auto;
+}
+.nxj-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: min(100%, 420px);
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--bar);
+  border-radius: 18px;
+  background: var(--canvas);
+}
+.nxj-where {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: clamp(24px, 1.2cqi + 15px, 32px);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.nxj-where span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nxj-where .ux-flag > span {
+  width: 32px;
+  height: 23px;
+}
+.nx-go {
+  height: 52px;
+  margin-top: 6px;
+  border: 1px solid var(--digi);
+  border-radius: 14px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.nx-go:hover {
+  border-color: var(--digi-hover);
+  background: var(--digi-hover);
+}
+.nx-go:not([data-phase="off"]),
+.nx-go:not([data-phase="off"]):hover {
+  border-color: var(--bar);
+  background: var(--canvas);
+  color: var(--ink);
+}
+.nx-go:not([data-phase="off"]):hover {
+  border-color: var(--ink-soft);
+}
+.nx-go:disabled {
+  cursor: default;
+}
+
+/* ---------- K: J's map and card over F's list, with Data used ----------
+   The map is lower than J's, so the list and the numbers beside it stand in the window. Data used: one big number (the
+   page's one), down and up in words, then a bar for each place on one baseline, the largest first, in our one blue;
+   the words and figures stay in the text's colours. */
+.nx[data-look="K"] .nxj-map {
+  min-height: clamp(206px, 33vh, 380px);
+}
+.nx-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nx-usage-total {
+  margin: 2px 0 0;
+  font-size: clamp(40px, 1.6cqi + 24px, 52px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--ink);
+}
+.nx-usage-split {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.nx-usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nx-usage-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.nx-usage-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.nx-usage-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-usage-name > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ink-mute);
+}
+.nx-usage-bar {
+  display: block;
+  height: 10px;
+}
+.nx-usage-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--digi);
+}
+.nx-usage-n {
+  min-width: 60px;
+  font-size: 14px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink);
+}
+.nx-usage-more,
+.nx-usage-none {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.nx-usage-all {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 2px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider, var(--hairline));
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.nx-usage-all b {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+@container page (max-width: 560px) {
+  .nx-usage-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 7px;
+  }
+  .nx-usage-bar {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+
+/* ---------- Narrow pages ---------- */
+@container page (max-width: 560px) {
+  .nxh-place {
+    flex-wrap: wrap;
+  }
+  .nxh-place > .nx-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .nxi-bar {
+    padding: 16px;
+  }
+  .nxi-head .nx-search {
+    order: 5;
+    flex: 1 1 100%;
+  }
+  .nxi-head .nx-btn.is-main {
+    padding: 0 12px;
+  }
+  .nxi-row {
+    gap: 10px;
+    padding: 10px 14px;
+  }
+  .nxj-card {
+    padding: 16px;
+  }
+}
+
+/* ---------- P (2026-12-29): the Dashboard as a quick switch ----------
+   The page's whole width. Your recent proxies as grey tiles (the one in use in our blue), under them one live card as
+   wide as the page; its press opens Bandwidth. A phone-wide window, whose sidebar is a bar without the connection card,
+   shows the connection on top (.nxp-now). Few words: a name, a flag, a speed. */
+.nx[data-look="P"] {
+  max-width: var(--page-max, 1180px);
+  gap: clamp(14px, 1.4cqi, 22px);
+}
+.nxp-head,
+.nxp-bw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nxp-head h2,
+.nxp-bw-head h2 {
+  margin: 0;
+  font-size: clamp(19px, 0.6cqi + 15px, 23px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.nxp-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nxp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+}
+.nxp-tile {
+  display: flex;
+  min-width: 0;
+  min-height: clamp(112px, 13vh, 150px);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--nx-edge);
+  border-radius: 16px;
+  background: var(--dash-card, var(--nx-card));
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.nxp-tile:hover {
+  border-color: var(--ink-soft);
+}
+.nxp-tile > b {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: clamp(16px, 0.4cqi + 13px, 19px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nxp-tile-top {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.nxp-tile-top > svg {
+  width: 22px;
+  height: 22px;
+  color: var(--ink-mute);
+}
+.nxp-tile-top .ux-flag > span {
+  width: 26px;
+  height: 19px;
+}
+.nxp-tile .speed {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.nxp-tile-bad {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--danger);
+}
+.nxp-tile[data-in-use],
+.nxp-tile[data-in-use]:hover {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+.nxp-tile[data-in-use] .nxp-tile-top > svg {
+  color: #ffffff;
+}
+.nxp-tile-on {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+.nxp-tile[data-in-use] .dash-newip {
+  height: 30px;
+  margin-top: -4px;
+  border-color: #ffffff;
+  background: #ffffff;
+  color: var(--digi);
+}
+.nxp-none {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--bar);
+  border-radius: 16px;
+}
+.nxp-none p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.nxp-live {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--nx-edge);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.nxp-live:hover {
+  border-color: var(--ink-soft);
+}
+.nxp-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nxp-live-head b {
+  font-size: 15px;
+  font-weight: 800;
+}
+.nxp-live-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--accent-ink);
+}
+.nxp-live-go svg {
+  width: 15px;
+  height: 15px;
+}
+.nxp-live-rates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.nxp-live-rates b {
+  font-size: clamp(24px, 0.8cqi + 18px, 30px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.nxp-live-rates small {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.nxp-live .dash-chart {
+  height: clamp(90px, 26vh, 300px);
+}
+.nxp-now {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--nx-edge);
+  border-radius: 16px;
+  background: var(--nx-card);
+}
+html[data-frame="phone"] .nxp-now {
+  display: flex;
+}
+.nxp-now-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+.nxp-now-words b {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nxp-now .nx-go {
+  min-width: 132px;
+  margin-top: 0;
+}
+.nxp-bw {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.nxp-bw-head {
+  justify-content: flex-start;
+}
+.nxp-back {
+  width: 15px;
+  height: 15px;
+  transform: rotate(180deg);
+}
+.nxp-bw-hint {
+  margin-left: auto;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink-mute);
+}
+.nxp-bw-card .nx-usage-total {
+  font-size: clamp(44px, 2cqi + 26px, 60px);
+}
+.nxp-now-words b span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

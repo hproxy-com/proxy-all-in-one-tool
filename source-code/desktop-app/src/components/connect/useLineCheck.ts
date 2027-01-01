@@ -41,7 +41,7 @@ export function useLineCheck(line: string) {
         .catch((e: unknown) => {
           if (cancelled) return;
           setParsed(null);
-          setParseError(String(e));
+          setParseError(e instanceof Error ? e.message : String(e));
         });
     }, PARSE_DELAY_MS);
     return () => {

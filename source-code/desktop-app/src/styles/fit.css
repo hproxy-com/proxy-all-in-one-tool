@@ -1,0 +1,606 @@
+/* How every page beside the sidebar fits the room it has.
+
+   The page's area is a container (html[data-shell="side"] .ux-pagearea, App.tsx): a page answers to its own width,
+   whatever the window and the sidebar leave it, so a layout changes where the page needs it and nowhere else. Type and
+   gaps grow with that width in between, and a big window gets a wider page. From 340 px up nothing is cut off and
+   nothing scrolls sideways. The sidebar's own steps: styles/sidenav.css, lib/frame.ts. */
+
+html[data-shell="side"] .ux-pagearea {
+  container: page / inline-size;
+}
+html[data-shell="side"] {
+  --page-max: clamp(1320px, 78cqi, 1760px);
+  --page-x: clamp(14px, 2.45cqi, 40px);
+}
+html[data-shell="side"] :is(.ux-pagetitle, .ai-head h1, .ux-help-head h1) {
+  font-size: clamp(23px, 1.1cqi + 14px, 31px);
+}
+html[data-shell="side"] .px-tabs button {
+  font-size: clamp(21px, 1.1cqi + 14px, 31px);
+}
+
+/* ---------- The Dashboard ---------- */
+html[data-shell="side"] .dash {
+  gap: clamp(12px, 1.6cqi, 20px);
+}
+html[data-shell="side"] .dash-hero {
+  padding: clamp(18px, 2.6cqi, 34px) clamp(18px, 2.7cqi, 36px) clamp(18px, 2.5cqi, 32px) clamp(18px, 3cqi, 42px);
+}
+html[data-shell="side"] .dash-where {
+  font-size: clamp(28px, 4.1cqi, 52px);
+}
+html[data-shell="side"] .dash-where .fi {
+  font-size: 0.75em;
+}
+html[data-shell="side"] .dash-where > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-shell="side"] .dash-go {
+  width: clamp(112px, 14.2cqi, 156px);
+  height: clamp(112px, 14.2cqi, 156px);
+}
+html[data-shell="side"] .dash-body {
+  gap: clamp(12px, 1.6cqi, 20px);
+}
+html[data-shell="side"] :is(.dash-stats, .dash-pair) {
+  gap: clamp(12px, 1.6cqi, 20px);
+}
+@media (max-height: 700px) {
+  html:is([data-vs-pick-under="E"], [data-vs-pick-under="F"], [data-vs-pick-under="G"], [data-vs-pick-under="O"], [data-vs-pick-under="R"]) .dash-go {
+    width: 116px;
+    height: 116px;
+  }
+  .dash-body[data-look="fit"] :is(.dash-session, .dash-apps) {
+    padding-block: 13px 12px;
+  }
+  .dash-body[data-look="fit"] :is(.dash-big, .dash-apps-addr) {
+    margin-top: 6px;
+  }
+  .dash-body[data-look="fit"] .dash-session .dash-split {
+    margin-top: 10px;
+  }
+  .dash-body[data-look="fit"] .dash-split-words {
+    margin-top: 6px;
+  }
+}
+/* In a low window the live speed is on the banner and in the sidebar already, so its card gives way. */
+@media (max-height: 700px) {
+  .dash-body[data-look="fit"] .dash-speed {
+    display: none;
+  }
+  .dash-body[data-look="fit"] .dash-pair {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+/* Less than two cards' width beside the list: this session and the address under each other, the address with its
+   copy on one line. */
+@container page (max-width: 929px) {
+  .dash-body[data-look="fit"] .dash-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dash-body[data-look="fit"] .dash-apps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: center;
+    align-items: center;
+    gap: 2px 12px;
+  }
+  .dash-body[data-look="fit"] .dash-apps > * {
+    grid-column: 1;
+    margin-top: 0;
+  }
+  .dash-body[data-look="fit"] .dash-apps .dash-copy {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+    align-self: center;
+    margin: 0;
+  }
+  @media (max-height: 900px) {
+    .dash-body[data-look="fit"] .dash-speed {
+      display: none;
+    }
+    .dash-body[data-look="fit"] .dash-pair {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+  }
+}
+/* One card under the other: the page scrolls, the list shows its first rows whole. */
+@container page (max-width: 679px) {
+  html[data-shell="side"] .dash {
+    min-height: 0;
+  }
+  html[data-shell="side"] .dv-hero-map {
+    min-height: 0;
+    gap: clamp(120px, 34cqi, 190px);
+  }
+  html[data-shell="side"] .dv-map-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+  }
+  html[data-shell="side"] .dash-where {
+    align-items: flex-start;
+    white-space: normal;
+  }
+  html[data-shell="side"] .dash-where > span:last-child {
+    overflow: visible;
+    text-wrap: balance;
+  }
+  html[data-shell="side"] .dash-where .fi {
+    margin-top: 0.14em;
+  }
+  html[data-shell="side"] .dash-go {
+    flex-direction: row;
+    gap: 12px;
+    width: 100%;
+    height: 60px;
+    border-radius: 16px;
+  }
+  html[data-shell="side"] .dash-go svg {
+    width: 24px;
+    height: 24px;
+  }
+  html[data-shell="side"] .dash-go b {
+    font-size: 17px;
+  }
+  /* The map keeps the upper part, the words the lower one: no letter stands on a dot. */
+  html[data-shell="side"] .dv-hero-map .ux-map {
+    left: 0;
+    bottom: auto;
+    width: 100%;
+    height: clamp(190px, 52cqi, 300px);
+  }
+  html[data-shell="side"] .dv-hero-map .dash-hero-art {
+    -webkit-mask-image: linear-gradient(#000 clamp(130px, 36cqi, 200px), transparent clamp(170px, 46cqi, 260px));
+    mask-image: linear-gradient(#000 clamp(130px, 36cqi, 200px), transparent clamp(170px, 46cqi, 260px));
+    -webkit-mask-composite: source-over;
+    mask-composite: add;
+  }
+  html:is([data-vs-pick-under="E"], [data-vs-pick-under="F"], [data-vs-pick-under="G"], [data-vs-pick-under="O"], [data-vs-pick-under="R"]) .dash > [data-vs-section="under"],
+  html:is([data-vs-pick-under="E"], [data-vs-pick-under="F"], [data-vs-pick-under="G"], [data-vs-pick-under="O"], [data-vs-pick-under="R"]) .dash > [data-vs-section="under"] > :is([data-vs-variant="E"], [data-vs-variant="F"], [data-vs-variant="G"], [data-vs-variant="O"], [data-vs-variant="R"]) {
+    display: block;
+    flex: none;
+    min-height: 0;
+  }
+  .dash-body[data-look="fit"] {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .dash-body[data-look="fit"] .dash-list {
+    container-type: normal;
+  }
+  .dash-body[data-look="fit"] .dash-rows {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+  }
+  /* The first six; a search shows all it finds. */
+  .dash-list:not(:has(.dash-search input:not(:placeholder-shown))) .dash-rows > .dash-row:nth-child(n + 7) {
+    display: none;
+  }
+  .dash-body[data-look="fit"] .dash-speed {
+    display: flex;
+    flex: none;
+  }
+  .dash-body[data-look="fit"] .dash-chart {
+    flex: none;
+    height: 110px;
+  }
+  .dash-body[data-look="fit"] .dash-pair {
+    flex: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dash-body[data-look="fit"] .dash-apps {
+    display: flex;
+  }
+  .dash-body[data-look="fit"] .dash-apps-addr {
+    margin-top: 10px;
+    font-size: clamp(15px, 4.4cqi, 18px);
+  }
+  .dash-body[data-look="fit"] .dash-apps-words {
+    margin-top: 6px;
+  }
+  .dash-body[data-look="fit"] .dash-apps .dash-copy {
+    align-self: flex-start;
+    margin-top: 12px;
+  }
+  .dash-key {
+    display: none;
+  }
+}
+@container page (max-width: 430px) {
+  .dash-body[data-look="fit"] .dash-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Proxies: the list beside everything about one ---------- */
+@container page (max-width: 859px) {
+  .px-split {
+    gap: 16px;
+  }
+  .px-list .ux-listbar .ux-btn--text svg {
+    display: none;
+  }
+  .px-list .ux-place .speed {
+    min-width: 0;
+  }
+  .px-list .ux-place .ux-speed {
+    display: none;
+  }
+  .pd-map {
+    height: 176px;
+    padding: 18px;
+  }
+  .pd-map h2 {
+    font-size: 22px;
+  }
+  .pd-body {
+    padding: 16px 18px 18px;
+  }
+  .px-tabs {
+    gap: 18px;
+  }
+}
+@media (max-height: 700px) {
+  .pd-map {
+    height: 148px;
+  }
+}
+/* The way back from one to the list: only where they follow each other. */
+.pd-back {
+  display: none;
+}
+/* Less than two columns' width: the list first, and everything about one a step deeper. */
+@container page (max-width: 679px) {
+  .px-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .px-split[data-open] > .px-list,
+  .px-split:not([data-open]) > .pd {
+    display: none;
+  }
+  .ux-proxiespage:has(.px-split[data-open]) .ux-page--head {
+    display: none;
+  }
+  .pd {
+    position: static;
+  }
+  .pd-map {
+    height: clamp(190px, 46cqi, 240px);
+  }
+  .pd-map h2 {
+    font-size: 25px;
+  }
+  .pd-back {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .pd-back svg {
+    width: 20px;
+    height: 20px;
+  }
+  /* Connect across the width, the rest in a line under it. */
+  .pd-do > .px-add {
+    flex: 1 1 100%;
+    height: 52px;
+  }
+  .pd-do {
+    gap: 14px 22px;
+  }
+  .pd-members {
+    max-height: none;
+    overflow: visible;
+  }
+  .ux-place .quick {
+    display: none;
+  }
+  /* The one in use says so in words and with its bar, no fill. */
+  .px-list .ux-place.is-on,
+  .px-list .ux-place.is-on:hover {
+    background: none;
+    box-shadow: none;
+  }
+  .px-acts {
+    flex: 1 1 100%;
+    gap: 10px;
+  }
+  .px-acts > button {
+    flex: 1 1 auto;
+  }
+  .px-acts .px-word {
+    justify-content: center;
+    height: 48px;
+    padding: 0 12px;
+    border: 1px solid var(--bar);
+    border-radius: 12px;
+  }
+  .px-acts .px-add {
+    height: 48px;
+    padding: 0 12px;
+  }
+}
+
+/* ---------- Adding proxies, and a new group ----------
+   Under two columns' width the box has the list's place, and a file is one button under it. */
+html[data-shell="side"] .ux-groupedit > .ux-title .name {
+  font-size: clamp(20px, 1cqi + 12px, 26px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+@container page (max-width: 679px) {
+  html[data-shell="side"] .ux-add-box {
+    flex-direction: column;
+    height: auto;
+  }
+  html[data-shell="side"] .ux-add-box > :first-child {
+    flex: none;
+    min-height: clamp(300px, 46vh, 460px);
+  }
+  html[data-shell="side"] .ux-add-box .ux-dropzone:not(.is-dragging) {
+    flex: none;
+    padding: 14px;
+    border-top: 1px solid var(--hairline);
+    border-left: 0;
+  }
+  html[data-shell="side"] .ux-add-box .ux-dropzone:not(.is-dragging) :is(.mark, b, .or, .kinds) {
+    display: none;
+  }
+  html[data-shell="side"] :is(.ux-add-keys, .ux-add-corner .ready) {
+    display: none;
+  }
+}
+
+/* ---------- Settings ---------- */
+html[data-shell="side"] .ux-settings {
+  grid-template-columns: clamp(220px, 23cqi, 268px) minmax(0, 880px);
+  gap: clamp(24px, 3.6cqi, 52px);
+  margin-top: 14px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav {
+  gap: 10px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav button {
+  gap: 14px;
+  height: clamp(56px, 8.4vh, 70px);
+  padding: 0 20px;
+  border-radius: 16px;
+  font-size: 16.5px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav button > svg {
+  width: 21px;
+  height: 21px;
+}
+/* A setting's control goes under its name before the name breaks into three lines. */
+@container page (max-width: 899px) {
+  html[data-shell="side"] .ux-setrow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  html[data-shell="side"] .ux-setrow .control {
+    justify-self: start;
+  }
+  html[data-shell="side"] .ux-setrow.is-stacked .control {
+    justify-self: stretch;
+  }
+  html[data-shell="side"] .ux-setrow .control :is(.justify-end, .ux-ticks) {
+    justify-content: flex-start;
+  }
+  html[data-shell="side"] .ux-setrow .control .items-end {
+    align-items: flex-start;
+  }
+  html[data-shell="side"] .ux-service {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "pick"
+      "free"
+      "setup";
+  }
+  html[data-shell="side"] .ux-service .setup {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+}
+/* No room for a column of sections: they go over the settings, three beside each other, then two. */
+@container page (max-width: 719px) {
+  html[data-shell="side"] .ux-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  html[data-shell="side"] .ux-setnav {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+  }
+  html[data-shell="side"]:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav button {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    height: 78px;
+    padding: 13px 14px 12px;
+    font-size: 15px;
+  }
+  html[data-shell="side"] .ux-setrow .control,
+  html[data-shell="side"] .ux-setrow .control .ux-range {
+    width: 100%;
+  }
+}
+@container page (max-width: 430px) {
+  html[data-shell="side"] .ux-setnav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* The background's miniatures two by two. */
+  html[data-shell="side"] .bg-choices {
+    justify-content: space-between;
+    gap: 8px 0;
+  }
+  html[data-shell="side"] .bg-choice {
+    padding: 3px 3px 9px;
+  }
+}
+
+/* ---------- Use with AI ---------- */
+html[data-shell="side"] .ai-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(186px, calc(50% - 6px)), 1fr));
+}
+@container page (max-width: 679px) {
+  html[data-shell="side"] .ai-asks-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- The Checker ---------- */
+@container page (max-width: 859px) {
+  .ckr-two .ux-textarea,
+  .ckr-hint {
+    padding: 22px 24px;
+  }
+  .ckr-get {
+    padding: 22px 22px 20px;
+  }
+}
+/* One under the other: what a check tells in two columns under the box. */
+@container page (max-width: 679px) {
+  .ux-listbox.ckr-two {
+    flex: 1 0 auto;
+    flex-direction: column;
+    max-height: none;
+  }
+  .ckr-in {
+    flex: 1 0 auto;
+    min-height: clamp(210px, 34vh, 320px);
+  }
+  .ckr-get {
+    flex: none;
+    gap: 10px;
+    padding: 16px 24px 18px;
+    border-top: 1px solid var(--hairline);
+    border-left: 0;
+  }
+  .ckr-get > ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+    overflow: visible;
+  }
+  .ckr-get > ul > li {
+    padding: 8px 0;
+    border-top: 0;
+    font-size: 14.5px;
+  }
+  .ckr-get > ul > li.is-warn {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Its results: the search on a line of its own, what can be done with them on the next. */
+@container page (max-width: 430px) {
+  html[data-shell="side"] .ux-tools > .search {
+    flex-basis: 100%;
+  }
+  html[data-shell="side"] .ux-tools > .actions {
+    flex-wrap: nowrap;
+  }
+  html[data-shell="side"] .ux-tools :is(.ux-btn, .ux-filterbtn) {
+    padding-inline: 10px;
+  }
+  html[data-shell="side"] .ux-tools .actions .ux-btn--text > svg:first-child {
+    display: none;
+  }
+}
+/* Its history: how a check went and when, on two lines. */
+@container page (max-width: 559px) {
+  html[data-shell="side"] .ux-run {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 14px;
+  }
+  html[data-shell="side"] .ux-run > .ux-bar {
+    grid-row: 1 / span 2;
+  }
+  html[data-shell="side"] .ux-run > span:not(:last-child) {
+    width: auto;
+  }
+  html[data-shell="side"] .ux-run > span:nth-of-type(2) {
+    grid-area: 2 / 3;
+  }
+  html[data-shell="side"] .ux-run > span:last-child {
+    grid-area: 2 / 2;
+    width: auto;
+    text-align: left;
+  }
+}
+
+/* ---------- Help ---------- */
+@container page (max-width: 679px) {
+  html[data-shell="side"] .ux-bubble {
+    max-width: 88%;
+  }
+}
+/* Settings F and G: three choices side by side while there is room for their words; then one under the other, the
+   drawing beside the words. */
+@container page (max-width: 899px) {
+  .set-choice {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .set-option {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 18px;
+    row-gap: 2px;
+    align-items: center;
+    padding: 14px 16px;
+  }
+  .set-option .set-pic {
+    grid-row: 1 / span 2;
+    height: 56px;
+  }
+  .set-option > b {
+    align-self: end;
+    margin-top: 0;
+  }
+  .set-option .set-says {
+    align-self: start;
+  }
+  html[data-vs-pick-settings="F"][data-theme="midnight"] .ux-setpane > .ux-setrow,
+  html[data-vs-pick-settings="F"][data-theme="midnight"] .ux-setpane > .ux-setrow:first-of-type {
+    padding: 18px 18px;
+  }
+  .set-head h2 {
+    font-size: 24px;
+  }
+}
+/* Settings F on a phone-sized window: its cards give their room to what is in them. */
+@container page (max-width: 479px) {
+  html[data-vs-pick-settings="F"][data-theme="midnight"] .ux-setpane > .ux-setrow,
+  html[data-vs-pick-settings="F"][data-theme="midnight"] .ux-setpane > .ux-setrow:first-of-type {
+    padding: 16px 14px;
+  }
+  html[data-shell="side"] .ux-service .pick {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}

@@ -232,8 +232,10 @@ fn user_path_has(dir: &Path) -> bool {
 #[cfg(windows)]
 fn reg_text(bytes: &[u8]) -> String {
     let words: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .take_while(|&word| word != 0)
         .collect();
     String::from_utf16_lossy(&words)

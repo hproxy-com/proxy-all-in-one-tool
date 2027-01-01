@@ -5,15 +5,15 @@ import { pasteOneHere } from "../../lib/proxyExamples";
 import { isMobile } from "../../lib/tauri";
 import { BlockTitle, Flag, Icon } from "../ui";
 import { useConnection } from "./connection";
-import { LineField, rowProblem, rowState } from "./Destinations";
+import { LineField } from "./Destinations";
+import { rowProblem, rowState, rowStopped } from "./rowState";
 import PlaceRow from "./PlaceRow";
 
 /* Quick connect, beside the connection on Connect: your places one click from
    connecting, the way a VPN app keeps its locations on its main screen. The
    places used last come first, then proxies saved but not used yet, so a
    proxy pasted a moment ago is right there (lib/places.ts quickPlaces, the
-   same rule as the tray's menu). The fastest free proxy is always the last
-   row. The paste field is always here (first while you have no places, under
+   same rule as the tray's menu). The paste field is always here (first while you have no places, under
    them after): paste a proxy and its Connect, or Enter, connects through it
    and keeps it in My proxies. A proxy pasted anywhere on Connect lands in it
    (connection.tsx, quickAsk). The rows are the Proxies page's own
@@ -32,8 +32,6 @@ export default function RecentPlaces() {
   const places = quickPlaces(d.proxies, d.groups, SHOWN);
   // Nothing of your own (yet, or not read yet): the field comes first.
   const empty = d.proxies.length === 0 && d.groups.length === 0;
-  // The pool's fastest exit, on the protocol the Free tab was last left on.
-  const fastest: Place = { kind: "free", country: "", socks5: d.freeSocks5 };
   // A whole list pasted into the field is reviewed on the Proxies page, line by line.
   const takeList = (text: string): boolean => {
     if (listLines(text).length < 2) return false;
@@ -67,6 +65,7 @@ export default function RecentPlaces() {
                 name={q.group.name}
                 sub={groupWords(q.group)}
                 state={rowState(place, d)}
+                stopped={rowStopped(place, d)}
                 running={d.running}
                 busy={d.busy}
                 problem={rowProblem(place, d)}
@@ -91,6 +90,7 @@ export default function RecentPlaces() {
               sub={sub || undefined}
               ms={s.last?.ok ? (s.last.latencyMs ?? null) : null}
               state={rowState(place, d)}
+              stopped={rowStopped(place, d)}
               running={d.running}
               busy={d.busy}
               problem={rowProblem(place, d)}
@@ -98,17 +98,6 @@ export default function RecentPlaces() {
             />
           );
         })}
-        <PlaceRow
-          key="fastest-free"
-          lead={<Icon.bolt />}
-          name="Fastest free proxy"
-          state={rowState(fastest, d)}
-          running={d.running}
-          busy={d.busy}
-          problem={rowProblem(fastest, d)}
-          tooltip="A public proxy, the quickest from here, swapped when it stops. Never log in or pay through one."
-          onConnect={() => d.onConnect(fastest)}
-        />
       </div>
       {!empty && field("Paste another proxy")}
     </div>

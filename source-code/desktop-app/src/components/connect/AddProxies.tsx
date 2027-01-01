@@ -3,9 +3,11 @@ import { spacedN } from "../../lib/connect";
 import { ADD_FIRST } from "../../lib/connectionView";
 import { PASTE_LIST_HERE } from "../../lib/proxyExamples";
 import { boxWords } from "../../lib/review";
+import { SIDE } from "../../lib/picks";
 import { openExternal } from "../../lib/tauri";
 import { Button, DropZone, Icon, TextArea } from "../ui";
 import { useBoxLines } from "./lineReading";
+import PasteHint from "./PasteHint";
 
 /* Add your proxies. 2026-10-18: one big place to start. 2026-10-22: the Checker's box right here,
    in My proxies itself: type or paste one proxy or a whole list on the left, a file on the right,
@@ -23,7 +25,8 @@ import { useBoxLines } from "./lineReading";
    proxies first to start connecting!", popping in again on each press. */
 
 /** Where someone with no proxies yet can get some: the one line about it, on the empty list only. */
-const GET_PROXIES = "https://hproxy.com/pricing";
+/** Where Get proxies leads: our home page (2026-12-30), which every way to buy starts from. */
+export const GET_PROXIES = "https://hproxy.com/";
 
 export function AddProxies({
   asked,
@@ -80,7 +83,8 @@ export function AddProxies({
       )}
       <div className="ux-listbox ux-add-box">
         <div className="relative min-h-[230px] min-w-0 flex-1">
-          <TextArea value={text} onChange={setText} placeholder={PASTE_LIST_HERE} label="Your proxies" inputRef={boxRef} onKeyDown={keys} />
+          <TextArea value={text} onChange={setText} placeholder={SIDE ? "" : PASTE_LIST_HERE} label="Your proxies" inputRef={boxRef} onKeyDown={keys} />
+          {SIDE && !text && <PasteHint />}
           <div className="ux-add-corner">
             <span className="ready num">{boxWords(box.ready)}</span>
             {problem && (
@@ -96,7 +100,14 @@ export function AddProxies({
                 Cancel
               </Button>
             )}
-            <button type="button" className="ux-add-way is-main" onClick={onAdd} disabled={!canAdd} title="Every one is tested before it is kept (Ctrl+Enter)">
+            {/* In the sidebar frame it keeps its blue with nothing typed yet, and a press then goes to the box. */}
+            <button
+              type="button"
+              className="ux-add-way is-main"
+              onClick={canAdd ? onAdd : () => boxRef.current?.focus()}
+              disabled={!canAdd && !SIDE}
+              title="Every one is tested before it is kept (Ctrl+Enter)"
+            >
               <Icon.plus />
               {box.ready ? `Add and test ${spacedN(box.ready)}` : "Add and test"}
             </button>

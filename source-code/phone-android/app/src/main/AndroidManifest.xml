@@ -74,6 +74,15 @@
             android:name="com.google.mlkit.vision.codescanner.internal.GmsBarcodeScanningDelegateActivity"
             tools:remove="android:screenOrientation" />
 
+        <!-- ML Kit (under the scanner) starts itself with the app through this provider and reaches
+             Google Play services; a phone or a work profile without a Play sign-in must still connect.
+             It starts on the first Scan instead (MainActivity.scan). The scanner's own screen needs no
+             ML Kit context: it hands over to Play services. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <!-- The phone's VPN. Only Android holds BIND_VPN_SERVICE, so only Android can bind it.
              Always-on works: the engine lives with this service, not with the screen. -->
         <!-- systemExempted: Android lets a VPN app keep this service type (the app is the

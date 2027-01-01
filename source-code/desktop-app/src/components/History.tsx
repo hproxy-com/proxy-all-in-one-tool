@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { loadRuns, clearRuns, type RunRecord } from "../lib/history";
+import { SIDE } from "../lib/picks";
 import { isMobile, thisDevice } from "../lib/tauri";
-import { Button, Card, Icon, InfoTip, PageHead, cx } from "./ui";
+import { Button, Card, Icon, PageHead, cx } from "./ui";
 
 /* History, in look D (2026-09-23): one filled panel, one row per run the way
    the checker draws its rows. A bar at the start says how the run went (green
@@ -35,16 +36,18 @@ export default function History({ onBack }: { onBack?: () => void }) {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[980px] px-6 pb-8 pt-1.5 max-sm:px-3">
+      <div className="ux-page mx-auto max-w-[980px] px-6 pb-8 pt-1.5 max-sm:px-3">
         <Card tone="flat" pad="roomy">
           {onBack && (
             <button type="button" className="ux-link mb-3" onClick={onBack}>
               <Icon.arrowRight className="h-3.5 w-3.5 rotate-180" /> Checker
             </button>
           )}
-          {isMobile() ? (
+          {/* Where the page has no title of its own (a phone, the sidebar frame), its words stand in it: an "i" alone
+              said nothing (2026-12-27). */}
+          {isMobile() || SIDE ? (
             <div className="flex min-h-[34px] items-center justify-between gap-3">
-              <InfoTip label="History">{info}</InfoTip>
+              <p className="text-[13.5px] font-semibold text-ink-mute">{info}</p>
               {clear}
             </div>
           ) : (
@@ -60,7 +63,7 @@ export default function History({ onBack }: { onBack?: () => void }) {
               {runs.map((r, i) => {
                 const rate = r.total ? Math.round((r.alive / r.total) * 100) : 0;
                 return (
-                  <div key={i} className="flex items-center gap-4 border-t border-[var(--card-solid)] px-4 py-3 first:border-t-0 max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-1">
+                  <div key={i} className="ux-run flex items-center gap-4 border-t border-[var(--card-solid)] px-4 py-3 first:border-t-0 max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-1">
                     <i className={cx("ux-bar", tone(rate))} />
                     <p className="num min-w-0 flex-1 text-[15px] font-bold text-ink">
                       {spaced(r.alive)}

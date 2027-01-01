@@ -45,6 +45,12 @@ export const Icon = {
       <path d="M4 12h12M11 7l5 5-5 5M20 5v14" />
     </svg>
   ),
+  /** Send in a chat's box: an arrow up, as every messenger's button has it. */
+  sendUp: ({ className }: IconProps) => (
+    <svg viewBox="0 0 24 24" {...stroke} className={className} aria-hidden="true">
+      <path d="M12 19V5.5M6 11.5l6-6 6 6" />
+    </svg>
+  ),
   search: ({ className }: IconProps) => (
     <svg viewBox="0 0 24 24" {...stroke} className={className} aria-hidden="true">
       <circle cx="10.5" cy="10.5" r="6.5" />
@@ -259,6 +265,12 @@ export const Icon = {
   more: ({ className }: IconProps) => (
     <svg viewBox="0 0 24 24" {...stroke} strokeWidth={3} className={className} aria-hidden="true">
       <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" />
+    </svg>
+  ),
+  /** Pin: a five-point star with straight cuts; the row fills it when the proxy is pinned. */
+  star: ({ className }: IconProps) => (
+    <svg viewBox="0 0 24 24" {...stroke} className={className} aria-hidden="true">
+      <path d="M12 3.5l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.3-3-5.3 3 1.2-6-4.5-4.1 6-.7Z" />
     </svg>
   ),
   /** Fastest: a bolt with straight cuts. */

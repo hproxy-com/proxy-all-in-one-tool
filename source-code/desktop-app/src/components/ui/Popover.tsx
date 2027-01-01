@@ -6,8 +6,9 @@
    The button says what it is and, once it narrows something,
    what it is set to, lit in our blue. The panel is a solid sheet
    with the H's corners that drops in under the button (it moves,
-   nothing fades). A click outside or Escape closes it; Escape
-   then stops there, so it never also stops a running check.
+   nothing fades), moved over as far as it takes to stay whole on
+   the page. A click outside or Escape closes it; Escape then
+   stops there, so it never also stops a running check.
 
    On a phone the panel comes up from the bottom in a sheet
    (phone/PhoneSheet.tsx), within the thumb's reach.
@@ -25,7 +26,7 @@
    solid blue badge.
    ============================================================ */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isMobile } from "../../lib/tauri";
 import PhoneSheet from "../phone/PhoneSheet";
 import { Icon } from "./Icon";
@@ -51,7 +52,28 @@ export type PopoverProps = {
 export function Popover({ label, value, on = false, align = "left", icon, count = 0, wide = false, children }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const phone = isMobile();
+
+  // Whole on the page, 12 px from its edge, whatever the window's width does while it is open.
+  useLayoutEffect(() => {
+    if (!open || phone) return;
+    const place = () => {
+      const el = panel.current;
+      if (!el) return;
+      // Its own width, not what is on screen yet: it is still coming in.
+      const width = el.offsetWidth;
+      const at = (box.current ?? el).getBoundingClientRect();
+      const left = align === "right" ? at.right - width : at.left;
+      const page = el.closest(".ux-pagearea")?.getBoundingClientRect();
+      const first = (page?.left ?? 0) + 12;
+      const last = (page?.right ?? window.innerWidth) - 12 - width;
+      el.style.translate = `${Math.round(Math.max(first, Math.min(left, last)) - left)}px 0`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, phone, align]);
 
   useEffect(() => {
     if (!open || phone) return;
@@ -94,7 +116,7 @@ export function Popover({ label, value, on = false, align = "left", icon, count 
         </PhoneSheet>
       ) : (
         open && (
-          <div className={cx("ux-poppanel", align === "right" && "is-right", wide && "is-wide")} role="dialog" aria-label={label}>
+          <div ref={panel} className={cx("ux-poppanel", align === "right" && "is-right", wide && "is-wide")} role="dialog" aria-label={label}>
             {children}
           </div>
         )

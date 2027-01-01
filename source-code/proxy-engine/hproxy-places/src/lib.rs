@@ -22,6 +22,6 @@ pub mod targeting;
 
 pub use library::{
     clean_date, day_words, days_left, place_words, proxy_id, Details, Group, GroupInput, GroupSummary, GroupView,
-    Library, LibraryView, MemberView, Place, Proxy, ProxyView, Rule, Verdict, WindowStorage, MAX_NOTE,
+    Library, LibraryView, MemberView, Place, Proxy, ProxyView, Rule, Usage, Verdict, WindowStorage, MAX_NOTE,
 };
 pub use targeting::{read as read_targeting, Targeting};

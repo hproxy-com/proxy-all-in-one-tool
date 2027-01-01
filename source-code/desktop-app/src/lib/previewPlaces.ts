@@ -5,15 +5,50 @@
    a line (the Rust reader does that in the app), and never pretends to keep
    anything on disk. */
 
+import { lineId as idOf } from "./adding";
 import type { CheckResult, Row } from "./checker";
 import { lineParts, maskLine } from "./connect";
-import { cleanDate, MAX_NOTE, type Details, type GroupInput, type LibraryView, type MemberView, type Place, type PlacesStart, type ProxyView, type Rule, type Verdict } from "./places";
+import { cleanDate, MAX_NOTE, type Details, type GroupInput, type LibraryView, type MemberView, type Place, type PlacesStart, type ProxyView, type Rule, type Usage, type Verdict } from "./places";
+import { onWho, who, type Who } from "./previewWho";
 import type { WindowStorage } from "./windowStorage";
 
-type Kept = { id: string; line: string; name?: string; addedAt: number; lastUsedAt: number; uses: number; last?: Verdict; expires?: string; note?: string };
-type KeptGroup = { id: string; name: string; lines: string[]; rule: Rule; n?: number; addedAt: number; lastUsedAt: number; uses: number; expires?: string; note?: string };
+type Kept = { id: string; line: string; name?: string; addedAt: number; lastUsedAt: number; uses: number; last?: Verdict; expires?: string; note?: string; usage?: Usage };
+type KeptGroup = { id: string; name: string; lines: string[]; rule: Rule; n?: number; addedAt: number; lastUsedAt: number; uses: number; expires?: string; note?: string; usage?: Usage };
 
-const lib = { proxies: [] as Kept[], groups: [] as KeptGroup[], picked: null as Place | null, moved: false };
+type Lib = { proxies: Kept[]; groups: KeptGroup[]; picked: Place | null; moved: boolean };
+const none = (): Lib => ({ proxies: [], groups: [], picked: null, moved: false });
+/* One library for someone with the samples, one for someone on their first start (previewWho.ts). */
+const libs: Record<Who, Lib> = { samples: none(), fresh: none() };
+onWho((_, after) => {
+  if (after === "fresh") libs.fresh = none();
+});
+/** The library of whoever is looking. */
+const lib: Lib = {
+  get proxies() {
+    return libs[who()].proxies;
+  },
+  set proxies(v) {
+    libs[who()].proxies = v;
+  },
+  get groups() {
+    return libs[who()].groups;
+  },
+  set groups(v) {
+    libs[who()].groups = v;
+  },
+  get picked() {
+    return libs[who()].picked;
+  },
+  set picked(v) {
+    libs[who()].picked = v;
+  },
+  get moved() {
+    return libs[who()].moved;
+  },
+  set moved(v) {
+    libs[who()].moved = v;
+  },
+};
 let groupSeq = 0;
 /** What the paste field's checks found, kept a while like the app keeps them
     (src-tauri/src/places.rs, `checked`), so a line saved right after shows it. */
@@ -48,39 +83,32 @@ export function demoCheckedRow(r: Row): void {
   });
 }
 
-/** The same id the library gives a line (FNV-1a over UTF-16, base 36). */
-function idOf(line: string): string {
-  let h = 2166136261;
-  const t = line.trim();
-  for (let i = 0; i < t.length; i++) {
-    h ^= t.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(36);
-}
-
 const readable = (line: string) => /^(?:\w+:\/\/)?(?:[^@\s]+@)?[^:\s@]+:\d{1,5}(?::[^:\s]+:.+)?$/.test(line.trim());
 const cleanName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 60).trim();
 
+/** One saved proxy as a screen sees it. */
+function shownProxy(p: (typeof lib.proxies)[number]): ProxyView {
+  // As the library shows a line it cannot read: a row that can be removed.
+  const parts = readable(p.line) ? lineParts(p.line) : { address: "a line that cannot be read", user: undefined, scheme: undefined };
+  return {
+    id: p.id,
+    name: p.name,
+    address: parts.address,
+    user: parts.user,
+    scheme: parts.scheme,
+    addedAt: p.addedAt,
+    lastUsedAt: p.lastUsedAt,
+    uses: p.uses,
+    last: p.last,
+    expires: p.expires,
+    note: p.note,
+    usage: p.usage,
+  };
+}
+
 function view(): LibraryView {
   return {
-    proxies: lib.proxies.map((p): ProxyView => {
-      // As the library shows a line it cannot read: a row that can be removed.
-      const parts = readable(p.line) ? lineParts(p.line) : { address: "a line that cannot be read", user: undefined, scheme: undefined };
-      return {
-        id: p.id,
-        name: p.name,
-        address: parts.address,
-        user: parts.user,
-        scheme: parts.scheme,
-        addedAt: p.addedAt,
-        lastUsedAt: p.lastUsedAt,
-        uses: p.uses,
-        last: p.last,
-        expires: p.expires,
-        note: p.note,
-      };
-    }),
+    proxies: lib.proxies.map(shownProxy),
     groups: lib.groups.map((g) => ({
       id: g.id,
       name: g.name,
@@ -93,6 +121,7 @@ function view(): LibraryView {
       summary: { shared: {}, sessions: 0 },
       expires: g.expires,
       note: g.note,
+      usage: g.usage,
     })),
     picked: lib.picked,
   };
@@ -120,7 +149,6 @@ export function demoPlacesMove(old: WindowStorage): LibraryView {
   const t = old.target as { kind: string; line?: string; id?: string } | null;
   if (t?.kind === "fixed" && t.line) lib.picked = { kind: "proxy", id: demoPlacesAdd([t.line]).ids[0] };
   else if (t?.kind === "list" && t.id) lib.picked = { kind: "group", id: t.id };
-  else if (t?.kind === "free") lib.picked = { ...(t as unknown as Extract<Place, { kind: "free" }>), kind: "free" };
   return view();
 }
 
@@ -128,10 +156,12 @@ export function demoPlacesAdd(lines: string[]): { view: LibraryView; ids: string
   const now = Date.now();
   const ids: string[] = [];
   const fresh: Kept[] = [];
+  const known = new Set(lib.proxies.map((p) => p.id));
   for (const raw of [...new Set(lines.map((l) => l.trim()).filter(Boolean))]) {
     if (!readable(raw)) continue;
     const id = idOf(raw);
-    if (!lib.proxies.some((p) => p.id === id) && !fresh.some((p) => p.id === id)) {
+    if (!known.has(id)) {
+      known.add(id);
       fresh.push({ id, line: raw, addedAt: now, lastUsedAt: 0, uses: 0, last: checked.get(raw) });
     }
     ids.push(id);
@@ -197,6 +227,17 @@ export function demoPlacesForget(id: string): LibraryView {
   return view();
 }
 
+/** A list as a provider hands it out, for someone trying how adding goes ("#copied=1000", lib/tauri.ts). */
+export const demoCopied = (n: number): string =>
+  Array.from({ length: Math.min(n, 10_000) }, (_, i) => `gate.example.com:${10000 + i}:user${i + 1}:pass${i + 1}`).join("\n");
+
+export function demoPlacesForgetMany(ids: string[]): LibraryView {
+  const going = new Set(ids);
+  lib.proxies = lib.proxies.filter((p) => !going.has(p.id));
+  if (lib.picked?.kind === "proxy" && going.has(lib.picked.id)) lib.picked = null;
+  return view();
+}
+
 export function demoPlacesPick(place: Place | null): LibraryView {
   lib.picked = place;
   return view();
@@ -204,7 +245,8 @@ export function demoPlacesPick(place: Place | null): LibraryView {
 
 export function demoPlacesGroupSave(input: GroupInput): { view: LibraryView; ids: string[] } {
   const lines = [...new Set(input.lines.map((l) => l.trim()).filter(Boolean))].filter(readable);
-  if (!lines.length) throw new Error("none of the lines can be read as a proxy");
+  // No lines at all is a group to fill later; lines of which none can be read are refused (library.rs save_group).
+  if (!lines.length && input.lines.some((l) => l.trim())) throw new Error("none of the lines can be read as a proxy");
   const n = input.rule === "every_minutes" || input.rule === "every_n" ? Math.max(1, input.n ?? 10) : undefined;
   const existing = input.id ? lib.groups.find((g) => g.id === input.id) : undefined;
   if (existing) {
@@ -245,13 +287,25 @@ export async function demoPlacesCheck(id: string): Promise<ProxyView> {
   const p = lib.proxies.find((x) => x.id === id);
   if (!p) throw new Error("that proxy is not saved here any more");
   p.last = verdictOf(await demoCheckLine(p.line), Date.now());
-  return view().proxies.find((x) => x.id === id)!;
+  return shownProxy(p);
 }
 
 /** A saved proxy's line as it was saved, for the pretend relay to come out where
     the pretend check placed it (previewConnect.ts); never shown. */
 export function demoProxyLine(id: string): string | null {
   return lib.proxies.find((x) => x.id === id)?.line ?? null;
+}
+
+/** Where a saved proxy's last pretend check found it, for the pretend relay to come out there too. */
+export function demoFoundAt(id: string): { ip: string; cc: string; place: string; ms: number } | null {
+  const p = lib.proxies.find((x) => x.id === id);
+  if (!p?.last?.ok || !p.last.cc || !p.last.place) return null;
+  return { ip: p.last.exitIp ?? lineParts(p.line).address.replace(/:\d+$/, ""), cc: p.last.cc, place: p.last.place, ms: p.last.latencyMs ?? 90 };
+}
+
+/** Whether a saved proxy's last pretend check got no answer: connecting through it fails too (previewConnect.ts). */
+export function demoNotAnswering(id: string): boolean {
+  return lib.proxies.find((x) => x.id === id)?.last?.ok === false;
 }
 
 /** The pretend relay's side: what a place dials, masked, and a use counted. */
@@ -277,14 +331,89 @@ export function demoPlaceForRelay(place: Place): { lines: string[]; rule?: Rule;
   return { lines: [] };
 }
 
-/** `?demo=connect`'s group, made once: three example proxies (RFC 5737). */
+/* `?demo=connect`'s single proxies (2026-11-30): six with a last check each, so the Dashboard's
+   cards and its switcher show a list like a real one. RFC 5737 addresses, nothing real. */
+const SAMPLE_PROXIES: { line: string; name: string; cc: string; place: string; ms: number | null; uses: number; mb: number }[] = [
+  { line: "user:pass@203.0.113.50:1080", name: "Frankfurt home", cc: "de", place: "Frankfurt, Germany", ms: 48, uses: 6, mb: 1_870 },
+  { line: "user:pass@198.51.100.61:8080", name: "London", cc: "gb", place: "London, United Kingdom", ms: 92, uses: 3, mb: 642 },
+  { line: "user:pass@203.0.113.91:8000", name: "Paris shop", cc: "fr", place: "Paris, France", ms: 64, uses: 2, mb: 318 },
+  { line: "user:pass@192.0.2.140:3128", name: "New York", cc: "us", place: "New York, United States", ms: 131, uses: 1, mb: 46 },
+  { line: "user:pass@198.51.100.200:8080", name: "Tokyo", cc: "jp", place: "Tokyo, Japan", ms: 268, uses: 0, mb: 0 },
+  { line: "user:pass@192.0.2.33:8080", name: "Old Madrid", cc: "es", place: "Madrid, Spain", ms: null, uses: 0, mb: 0 },
+];
+
+/** A sample's data used: `mb` down and about a ninth of it up, as browsing goes. */
+const sampleUsage = (mb: number): Usage | undefined =>
+  mb ? { up: Math.round((mb * 1_048_576) / 9), down: Math.round(mb * 1_048_576) } : undefined;
+
+/** More proxies for a group, as the app adds them (library.rs add_to_group): readable ones only, none it has. */
+export function demoPlacesGroupAdd(id: string, lines: string[], ids: string[]): { view: LibraryView; added: number } {
+  const g = lib.groups.find((x) => x.id === id);
+  if (!g) throw new Error("that group is not here any more");
+  const more = [...lines, ...ids.map((p) => lib.proxies.find((x) => x.id === p)?.line).filter((l): l is string => !!l)];
+  const fresh = [...new Set(more.map((l) => l.trim()).filter(Boolean))].filter(readable);
+  if (!fresh.length) throw new Error(more.some((l) => l.trim()) ? "none of the lines can be read as a proxy" : "there was nothing to add");
+  const had = new Set(g.lines);
+  const added = fresh.filter((l) => !had.has(l));
+  g.lines.push(...added);
+  return { view: view(), added: added.length };
+}
+
+/** A new group out of saved proxies, as the app makes it (src-tauri/src/places.rs places_group_from). */
+export function demoPlacesGroupFrom(ids: string[], name: string): { view: LibraryView; ids: string[] } {
+  const lines = ids.map((id) => lib.proxies.find((p) => p.id === id)?.line).filter((l): l is string => !!l);
+  if (!lines.length) throw new Error("none of those proxies is saved any more");
+  return demoPlacesGroupSave({ name, lines, rule: "on_failure" });
+}
+
+/** A place's name as the window shows it: a proxy's name or its address, a group's name (the preview's tests). */
+export function demoPlaceName(place: Place): string | null {
+  if (place.kind === "group") return lib.groups.find((g) => g.id === place.id)?.name ?? null;
+  const p = lib.proxies.find((x) => x.id === place.id);
+  return p ? (p.name ?? lineParts(p.line).address) : null;
+}
+
+/** What went through a place while connected, as the app counts it (src-tauri/src/connect.rs, credit_usage). */
+export function demoCreditUsage(place: Place, up: number, down: number): void {
+  if (up <= 0 && down <= 0) return;
+  const kept = place.kind === "proxy" ? lib.proxies.find((p) => p.id === place.id) : lib.groups.find((g) => g.id === place.id);
+  if (!kept) return;
+  kept.usage = { up: (kept.usage?.up ?? 0) + up, down: (kept.usage?.down ?? 0) + down };
+}
+
+function demoSampleProxies(): void {
+  const now = Date.now();
+  SAMPLE_PROXIES.forEach((s, i) => {
+    const id = idOf(s.line);
+    if (lib.proxies.some((p) => p.id === id)) return;
+    const last: Verdict =
+      s.ms === null
+        ? { ok: false, cc: s.cc, place: s.place, says: "Not answering", tone: "bad", at: now - 600_000 }
+        : { ok: true, latencyMs: s.ms, cc: s.cc, place: s.place, at: now - 600_000, way: s.line.endsWith(":1080") ? "socks5" : "http" };
+    lib.proxies.push({
+      id,
+      line: s.line,
+      name: s.name,
+      addedAt: now - (i + 1) * 86_400_000,
+      lastUsedAt: s.uses ? now - (i + 1) * 3_600_000 : 0,
+      uses: s.uses,
+      last,
+      usage: sampleUsage(s.mb),
+    });
+  });
+}
+
+/** `?demo=connect`'s group, made once: three example proxies (RFC 5737), with the single ones above. */
 export function demoSampleGroup(): Place {
-  const found = lib.groups.find((g) => g.name === "Sample");
+  const found = lib.groups.find((g) => g.name === "Streaming");
   if (found) return { kind: "group", id: found.id };
+  demoSampleProxies();
   const { ids } = demoPlacesGroupSave({
-    name: "Sample",
+    name: "Streaming",
     lines: ["user:pass@203.0.113.24:8080", "user:pass@198.51.100.24:8080", "user:pass@192.0.2.77:8080"],
     rule: "on_failure",
   });
+  const made = lib.groups.find((g) => g.id === ids[0]);
+  if (made) made.usage = sampleUsage(2_460);
   return { kind: "group", id: ids[0] };
 }

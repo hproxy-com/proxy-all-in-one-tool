@@ -52,30 +52,38 @@ try {
   await ask({ type: "pinConnect", proxy: proxy(first), verified: true, exitIp: found?.found?.exitIp, country: found?.found?.country, label: "first" });
   await sleep(500);
 
-  // 1. All except some.
-  let r = await ask({ type: "sitesSet", mode: "except", text: "example.com\n192.0.2.7" });
-  check(r?.ok, "a rule is taken", r);
+  // 1. Some sites without a proxy (until 1.1.0 "All except these"): Chrome runs our script.
+  const rules = (rest, list) => ask({ type: "routesSet", rest, rules: list });
+  let r = await rules("proxy", [
+    { site: "example.com", via: "direct" },
+    { site: "192.0.2.7", via: "direct" },
+  ]);
+  check(r?.ok, "rules are taken", r);
   let s = await setting();
-  check(s?.mode === "fixed_servers" && s.rules.bypassList.includes("*.example.com") && s.rules.bypassList.includes("192.0.2.7"), "Chrome's bypass list carries the sites", s);
+  const data = () => s?.pacScript?.data || "";
+  check(s?.mode === "pac_script" && data().includes('["example.com","DIRECT"]') && data().includes('["192.0.2.7","DIRECT"]'), "Chrome's script sends those sites straight out", s);
 
-  // 2. Only some.
-  r = await ask({ type: "sitesSet", mode: "only", text: "example.com" });
+  // 2. Only some (until 1.1.0 "Only these").
+  r = await rules("direct", [{ site: "example.com", via: "proxy" }]);
   s = await setting();
-  check(s?.mode === "pac_script", "only these: Chrome runs our script", s);
+  check(s?.mode === "pac_script" && data().includes(`return "DIRECT";`) && data().includes(`["example.com","PROXY 127.0.0.1:${first.port}"]`), "only these: everything else straight out", s);
   const on = await status();
   check(on && !on.hijacked && on.inEffect, "and it is not taken for another extension", on);
 
-  // 3. The connection's own test stays on the proxy.
-  r = await ask({ type: "sitesSet", mode: "except", text: "hproxy.com example.org" });
+  // 3. The connection's own test stays on the proxy, whatever a rule says.
+  r = await rules("proxy", [{ site: "hproxy.com", via: "direct" }, { site: "example.org", via: "direct" }]);
   s = await setting();
-  check(!s?.rules?.bypassList.includes("*.hproxy.com") && s?.rules?.bypassList.includes("*.example.org"), "what covers the test is left out", s?.rules?.bypassList);
+  const probeLine = data().indexOf(`if (host === "probe.hproxy.com") return "PROXY 127.0.0.1:${first.port}"`);
+  check(probeLine > 0 && probeLine < data().indexOf("var names"), "the test goes through the proxy before any rule is read", data());
 
   // 4. A wrong word.
-  r = await ask({ type: "sitesSet", mode: "except", text: "banana" });
+  r = await rules("proxy", [{ site: "banana", via: "direct" }]);
   check(r?.ok === false && /banana/.test(r.error), "a wrong word is refused, by name", r);
-  const kept = await ask({ type: "sitesGet" });
-  check(kept?.text === "hproxy.com example.org", "and the rule stays", kept);
-  await ask({ type: "sitesSet", mode: "all", text: "" });
+  const kept = await ask({ type: "routesGet" });
+  check(kept?.rules?.length === 2 && kept.rules[1].site === "example.org", "and the rules stay", kept);
+  await rules("proxy", []);
+  s = await setting();
+  check(s?.mode === "fixed_servers", "no rule: Chrome's plain setting again", s);
 
   // 5. Moving on.
   await js(`chrome.storage.local.set({ hproxy_byo: ${JSON.stringify([proxy(first), proxy(second)])} }).then(() => true)`);

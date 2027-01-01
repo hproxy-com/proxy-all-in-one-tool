@@ -13,12 +13,16 @@
 //!              of each product and the oldest one still supported.
 //!   usage      `https://hproxy.com/v1/app/usage`: a copy's daily counts, kept
 //!              and sent only after the person's yes in the app.
+//!   account    signing in to the apps with an hproxy.com account: the browser's
+//!              one-time code swapped for a key, the support chat's identity,
+//!              signing out (`https://hproxy.com/v1/app/...`).
 //!
 //! The checking itself (every transport, the judge ladder, the grading and the
 //! adaptive governor) lives in `hproxy-probe`. This crate only talks to our
 //! website, so the desktop app, the CLI and its MCP server read one client and
 //! can never disagree about what a door answers.
 
+pub mod account;
 pub mod check_api;
 pub mod fraud;
 pub mod free_list;

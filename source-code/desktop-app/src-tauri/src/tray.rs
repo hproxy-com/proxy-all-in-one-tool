@@ -16,8 +16,7 @@
 //! the window, so the icon needs no window to connect.
 //!
 //! Under them, Quick connect: the places used last, then the ones added last,
-//! and the fastest free proxy, read from the library whenever it changes
-//! (`places_changed`). Picking one connects there, or switches there in place
+//! read from the library whenever it changes (`places_changed`). Picking one connects there, or switches there in place
 //! while connected.
 //!
 //! Phones have no tray: everything here is a no-op there.
@@ -287,29 +286,18 @@ pub fn tell(app: &AppHandle, title: &str, lines: &[&str], look: crate::notify::L
 }
 
 /// The places changed (one saved, removed, renamed, used): Quick connect in
-/// the menu follows. Its fastest free proxy speaks the protocol the free place
-/// picked last spoke. Phones have no menu.
+/// the menu follows. Phones have no menu. (Its "Fastest free proxy" left on
+/// 2026-11-30 with the free proxies.)
 pub fn places_changed(app: &AppHandle) {
     #[cfg(desktop)]
     {
-        use hproxy_places::Place;
         let (Some(state), Some(places)) = (
             app.try_state::<TrayState>(),
             app.try_state::<crate::places::PlacesState>(),
         ) else {
             return;
         };
-        let socks5 = matches!(places.picked(), Some(Place::Free { socks5: true, .. }));
-        let mut list = places.quick(MAX_TRAY_PLACES - 1);
-        list.push((
-            Place::Free {
-                country: String::new(),
-                socks5,
-                exit: None,
-                exit_country: None,
-            },
-            "Fastest free proxy".to_string(),
-        ));
+        let list = places.quick(MAX_TRAY_PLACES);
         if let Ok(mut known) = state.places.lock() {
             *known = list.clone();
         }

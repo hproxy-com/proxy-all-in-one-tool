@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import type { Row } from "../../lib/checker";
 import { headline, scoredIp, type FraudSet } from "../../lib/fraud";
 import { isMobile, thisDevice } from "../../lib/tauri";
+import { useCopied } from "../../lib/useCopied";
 import { Speed } from "../connect/PlaceRow";
 import { FraudCell, FraudFact } from "../FraudScore";
 import PhoneSheet from "../phone/PhoneSheet";
@@ -154,7 +155,6 @@ export default function ResultsTable({
   checking,
   scrollRef,
   end,
-  onCopyRow,
   onConnectRow,
   fraud,
   onFraud,
@@ -169,7 +169,6 @@ export default function ResultsTable({
   scrollRef: RefObject<HTMLDivElement | null>;
   /** The table's last line: where the other rows went. */
   end?: ReactNode;
-  onCopyRow?: (r: Row) => void;
   /** Hand a working proxy to the Connect screen, login included. */
   onConnectRow?: (r: Row) => void;
   /** Fraud scores asked for so far, by address (lib/fraud.ts scoredIp). */
@@ -180,7 +179,7 @@ export default function ResultsTable({
   const [selected, setSelected] = useState<number | null>(null);
   // None picked: as the page hands them, the fastest first once a check is done.
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const copied = useCopied();
 
   /* O(1) row → index. `rows.indexOf(r)` inside the render loop is O(n²). */
   const rowIndex = useMemo(() => {
@@ -239,13 +238,6 @@ export default function ResultsTable({
 
   const selectedRow = selected != null ? rows[selected] : undefined;
 
-  const copySelected = () => {
-    if (!selectedRow || !onCopyRow) return;
-    onCopyRow(selectedRow);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
-
   // The row a closing sheet still shows while it slides away.
   const [leaving, setLeaving] = useState<Row | undefined>(undefined);
   const detailRow = selectedRow ?? leaving;
@@ -286,10 +278,10 @@ export default function ResultsTable({
               Connect through this
             </Button>
           )}
-          {onCopyRow && (
-            <Button variant="text" onClick={copySelected}>
-              <Icon.copy className="h-4 w-4" />
-              {copied ? "Copied" : "Copy host:port"}
+          {selectedRow && (
+            <Button variant="text" onClick={() => copied.copy(addressOf(selectedRow), addressOf(selectedRow))}>
+              {copied.did(addressOf(selectedRow)) === "yes" ? <Icon.check className="h-4 w-4" /> : <Icon.copy className="h-4 w-4" />}
+              {copied.word(addressOf(selectedRow), "Copy host:port")}
             </Button>
           )}
           {!inSheet && (

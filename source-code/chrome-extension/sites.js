@@ -1,9 +1,10 @@
 /* ============================================================
-   sites.js: which sites use the proxy, the rule the other apps
-   keep in proxy-engine/hproxy-relay/src/routes.rs, for Chrome: all
-   of them, all except the ones named, or only those. Chrome decides
-   each request itself, so the rule becomes its bypass list, or a
-   small script for "only these".
+   sites.js: a site read the way a person writes it (a name, a
+   pasted link, an address, a range), and whether a site covers a
+   host, as the other apps read them (proxy-engine/hproxy-relay/src/
+   routes.rs). Until 1.1.0 it also held the extension's "all / all
+   except / only these" rule and the script for it; since 1.2.0 the
+   rules and the one script are routes.js's, which reads sites here.
 
    A plain script that sets one global, not a module: the worker is
    a classic one and cannot import (the popup loads it too).
@@ -40,34 +41,5 @@
   /** Whether `site` covers `host`: the name itself, or anything under it. */
   const covers = (site, host) => host === site || host.endsWith(`.${site}`);
 
-  /** The sites as Chrome's bypass list: a name, and everything under it. */
-  function bypassRules(sites) {
-    return sites.flatMap((site) => (IP.test(site) ? [site] : [site, `*.${site}`]));
-  }
-
-  /** The script for "only these": the sites through `way`, the rest straight out. `through` is
-      what goes through the proxy whatever the list says: where the connection's own test goes. */
-  function onlyScript(mark, way, sites, through) {
-    const names = sites.filter((site) => !IP.test(site));
-    const addresses = sites.filter((site) => IP.test(site));
-    return [
-      `// ${mark}`,
-      "function FindProxyForURL(url, host) {",
-      `  var way = ${JSON.stringify(way)};`,
-      `  if (host === ${JSON.stringify(through)}) return way;`,
-      `  var names = ${JSON.stringify(names)};`,
-      '  for (var i = 0; i < names.length; i++) if (host === names[i] || dnsDomainIs(host, "." + names[i])) return way;',
-      `  var addresses = ${JSON.stringify(addresses)};`,
-      "  for (var j = 0; j < addresses.length; j++) {",
-      '    var parts = addresses[j].split("/");',
-      '    var bits = parts.length > 1 ? Number(parts[1]) : 32;',
-      '    var mask = bits === 0 ? "0.0.0.0" : [24, 16, 8, 0].map(function (s) { return ((0xffffffff << (32 - bits)) >>> s) & 255; }).join(".");',
-      '    if (/^[0-9.]+$/.test(host) && isInNet(host, parts[0], mask)) return way;',
-      "  }",
-      '  return "DIRECT";',
-      "}",
-    ].join("\n");
-  }
-
-  globalThis.HPROXY_SITES = { read, covers, bypassRules, onlyScript };
+  globalThis.HPROXY_SITES = { read, covers };
 })();

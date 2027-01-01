@@ -352,3 +352,765 @@
     transition: none;
   }
 }
+
+/* ---------- The page's looks (components/Settings.tsx) ----------
+   The same settings in the same order; html[data-vs-pick-settings] says which look (lib/picks.ts). The preview's
+   marker holds nothing to see and takes no place in the grid. */
+.ux-settings > [data-vs-quiet] {
+  display: none;
+}
+/* What a setting does, under its name (C and E). */
+.ux-setsay {
+  max-width: 56ch;
+  margin: 3px 0 0;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--ink-mute);
+}
+
+/* B and E: the sections as cards, cut like the sidebar's and solid as they are; the open one our blue. */
+html:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav {
+  gap: 8px;
+}
+html:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav > .ux-pill {
+  display: none;
+}
+html:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav button {
+  height: 52px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+html:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav button:hover {
+  border-color: var(--digi);
+}
+html:is([data-vs-pick-settings="B"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setnav button[aria-current="page"] {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+
+/* D: every choice a solid button of its own, even corners, the chosen one in our blue. */
+html:is([data-vs-pick-settings="D"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg {
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+html:is([data-vs-pick-settings="D"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg > .ux-pill {
+  display: none;
+}
+html:is([data-vs-pick-settings="D"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg-btn {
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--bar);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+}
+html:is([data-vs-pick-settings="D"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg-btn:hover {
+  border-color: var(--digi);
+}
+html:is([data-vs-pick-settings="D"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg-btn.is-on {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+html:is([data-vs-pick-settings="D"], [data-vs-pick-settings="E"], [data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setrow .name {
+  font-size: 16px;
+}
+
+/* ---------- F and G: E's words, large controls, a picture for each choice that decides how something works ----------
+   (components/Settings.tsx, settings/Choice.tsx). F sets each setting on a solid card of its own in the dark; G keeps
+   them on lines. Both: the section's name large on top, switches, choices and fields 46 to 50 px high, words 15 to 17. */
+.set-head {
+  margin: 0 0 14px;
+}
+.set-head h2 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.set-head p {
+  margin: 8px 0 0;
+  font-size: 16px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setrow {
+  gap: 16px 40px;
+  padding: 22px 0;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane > .ux-setrow:first-of-type {
+  padding-top: 22px;
+  border-top: 1px solid var(--hairline);
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setrow .name {
+  font-size: 17px;
+  font-weight: 750;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setsay {
+  margin-top: 5px;
+  font-size: 15px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setrow .note {
+  font-size: 14px;
+}
+/* F, in the dark: each setting its own solid card, no border, a little room between them. */
+html[data-shell="side"][data-vs-pick-settings="F"][data-theme="midnight"] .ux-setpane > .ux-setrow,
+html[data-shell="side"][data-vs-pick-settings="F"][data-theme="midnight"] .ux-setpane > .ux-setrow:first-of-type {
+  margin-top: 10px;
+  padding: 22px 26px;
+  border-top: 0;
+  border-radius: 18px;
+  background: var(--surface);
+}
+/* The switch: larger, even corners, a square knob. */
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-check {
+  gap: 12px;
+  font-size: 15.5px;
+  font-weight: 650;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-check .dot,
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-check:hover .dot {
+  width: 52px;
+  height: 30px;
+  border-radius: 9px;
+}
+html[data-shell="side"][data-theme="midnight"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-check input:not(:checked) ~ .dot {
+  background: #3a3a43;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-check .dot::after {
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-check input:checked ~ .dot::after {
+  transform: translateX(22px);
+}
+/* A few at once (Protocols): each a solid button of its own, our blue while on. */
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-ticks {
+  gap: 8px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-ticks .ux-check {
+  height: 46px;
+  padding: 0 20px;
+  border: 1px solid var(--bar);
+  border-radius: 12px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-ticks .ux-check .dot {
+  display: none;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-ticks .ux-check:hover {
+  border-color: var(--digi);
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-ticks .ux-check:has(input:checked) {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-ticks .ux-check:has(input:focus-visible) {
+  outline: 2px solid var(--digi);
+  outline-offset: 2px;
+}
+/* Buttons of a choice, fields and lists: 46 px, words of 15.5. */
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg {
+  gap: 8px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-seg-btn {
+  height: 46px;
+  padding: 0 20px;
+  border-radius: 12px;
+  font-size: 15.5px;
+  font-weight: 700;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane :is(.ux-input, .ux-setselect) {
+  height: 46px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+html[data-shell="side"][data-theme="midnight"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane :is(.ux-input, .ux-setselect) {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-setselect {
+  min-width: 240px;
+  padding: 0 14px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setrow .control .ux-range {
+  width: 360px;
+  height: 30px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-range::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-range::-webkit-slider-thumb {
+  width: 26px;
+  height: 26px;
+  margin-top: -9px;
+  border-radius: 8px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setrow .name .value {
+  font-size: 17px;
+}
+html[data-shell="side"]:is([data-vs-pick-settings="F"], [data-vs-pick-settings="G"]) .ux-setpane .ux-btn {
+  height: 46px;
+  font-size: 15px;
+}
+
+/* A choice that decides how something works: large cards side by side, a drawing, the name, a few words; the
+   chosen one our blue from edge to edge. In the dark the others are a solid shade lifted off their row; on white
+   they stand on the page with no box. */
+.set-choice {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.set-choice[data-n="2"] {
+  --n: 2;
+}
+.set-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 18px 18px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    color 160ms ease;
+}
+[data-theme="midnight"] .set-option {
+  background: #1c1c21;
+  box-shadow: none;
+}
+/* On F's cards, a shade more, so a choice stands off the card it is on. */
+html[data-shell="side"][data-vs-pick-settings="F"][data-theme="midnight"] .set-option:not([data-on]) {
+  background: #24242a;
+}
+.set-option:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1.5px var(--digi);
+}
+.set-option[data-on],
+.set-option[data-on]:hover {
+  background: #0158ff;
+  box-shadow: none;
+  color: #ffffff;
+}
+.set-option:disabled {
+  cursor: default;
+}
+.set-option:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: 3px;
+}
+.set-option > b {
+  margin-top: 12px;
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.set-says {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-mute);
+}
+.set-option[data-on] .set-says {
+  color: #dce7ff;
+}
+.set-pic {
+  display: flex;
+  width: 100%;
+  height: 74px;
+}
+/* Rows that go through (blue) or past (grey). */
+.set-rows {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.set-row-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--bar);
+}
+.set-row-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.set-rows[data-kind="app"] .set-row-mark {
+  border-radius: 4px;
+  background: var(--bar);
+}
+.set-row-bar {
+  height: 9px;
+  border-radius: 5px;
+  background: var(--bar);
+}
+.set-row[data-on] .set-row-mark {
+  color: #0158ff;
+}
+.set-rows[data-kind="app"] .set-row[data-on] .set-row-mark,
+.set-row[data-on] .set-row-bar {
+  background: #0158ff;
+}
+.set-option[data-on] .set-row-mark {
+  color: #6f9dff;
+}
+.set-option[data-on] .set-rows[data-kind="app"] .set-row-mark,
+.set-option[data-on] .set-row-bar {
+  background: #3d7bff;
+}
+.set-option[data-on] .set-row[data-on] .set-row-mark {
+  color: #ffffff;
+}
+.set-option[data-on] .set-rows[data-kind="app"] .set-row[data-on] .set-row-mark,
+.set-option[data-on] .set-row[data-on] .set-row-bar {
+  background: #ffffff;
+}
+/* A small window in white or in black. */
+.set-win {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #000000;
+  box-shadow: inset 0 0 0 1px #2a2a30;
+}
+.set-win-side {
+  width: 26%;
+  border-right: 1px solid #1c1c21;
+  background: #0f0f11;
+}
+.set-win-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+}
+.set-win-top {
+  height: 26px;
+  border-radius: 6px;
+  background: #0158ff;
+}
+.set-win-line {
+  width: 80%;
+  height: 7px;
+  border-radius: 4px;
+  background: #2a2a30;
+}
+.set-win-line.is-short {
+  width: 52%;
+}
+.set-win:not([data-dark]) {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px #d8d8d5;
+}
+.set-win:not([data-dark]) .set-win-side {
+  border-right-color: #e7e7e4;
+  background: #ffffff;
+}
+.set-win:not([data-dark]) .set-win-line {
+  background: #d8d8d5; /* see-through: allowed, a line of text in the drawing of a white page */
+}
+/* The sites one a row, an x to take one out, and the field to add more. */
+.set-sites ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.set-sites li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 4px 0 14px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.set-sites li > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--accent-ink);
+}
+.set-sites li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-sites li > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink-mute);
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+.set-sites li > button:hover {
+  color: var(--danger-ink);
+}
+.set-sites li > button svg {
+  width: 16px;
+  height: 16px;
+}
+.set-sites-add {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.set-sites-add input {
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  outline: 0;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--bar);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.set-sites-add input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--digi);
+}
+.set-sites-add button {
+  height: 50px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--digi);
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.set-sites-add button:disabled {
+  background: var(--track);
+  color: var(--ink-mute);
+  cursor: default;
+}
+
+/* ---------- Profiles (2026-12-26, components/settings/ProfilesList.tsx) ----------
+   A card per profile on a hairline, the one in use outlined in our blue; real buttons: the main one solid blue,
+   the others white on a hairline, Remove red only when it is asked. No tints anywhere. */
+.pfc {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pfc-make {
+  align-self: flex-start;
+}
+.pfc-btn {
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 11px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+.pfc-btn:hover {
+  border-color: var(--ink-mute);
+}
+.pfc-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.pfc-btn.is-main,
+.pfc-btn.is-main:hover {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+.pfc-btn.is-main:disabled {
+  border-color: var(--hairline);
+  background: var(--canvas);
+  color: var(--ink-mute);
+  cursor: not-allowed;
+}
+.pfc-btn.is-danger,
+.pfc-btn.is-danger:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.pfc-btn.is-quiet-danger:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.pfc-new {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  border: 1px solid var(--digi);
+  border-radius: 16px;
+  background: var(--canvas);
+}
+.pfc-new > b {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.pfc-new > p {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.pfc-form {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.pfc-field {
+  min-width: 0;
+  height: 44px;
+  flex: 1 1 220px;
+  padding: 0 14px;
+  border: 1px solid var(--bar);
+  border-radius: 11px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  outline: none;
+}
+.pfc-field:focus {
+  border-color: var(--digi);
+}
+.pfc-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pfc-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: var(--canvas);
+}
+.pfc-card[data-in-use] {
+  border-color: var(--digi);
+}
+.pfc-top {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pfc-name {
+  min-width: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.pfc-on {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--digi);
+}
+.pfc-on svg {
+  width: 16px;
+  height: 16px;
+}
+.pfc-count {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.pfc-what {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.pfc-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pfc-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pfc-ask p {
+  margin: 6px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.pfc-ask b {
+  color: var(--ink);
+}
+.pfc-note {
+  margin: 0;
+}
+
+/* ---------- Fraud score: each service's icon, and its site behind one question (2026-12-27) ----------
+   The site's own small icon before its name, plain. At the row's end its domain as a button; a press asks in the row
+   before the browser opens the home page. */
+.ux-service-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  object-fit: contain;
+}
+.ux-service .setup .ux-site {
+  height: 34px;
+  flex: none;
+  gap: 5px;
+  padding: 0 12px;
+  border: 1px solid var(--bar);
+  border-radius: 9px;
+  background: var(--canvas);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+.ux-service .setup .ux-site:hover,
+.ux-service .setup .ux-site:focus-visible {
+  border-color: var(--ink-soft);
+  color: var(--ink);
+}
+.ux-site-ask {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--digi);
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-mute);
+}
+.ux-site-ask b {
+  color: var(--ink);
+}
+.ux-site-do {
+  display: flex;
+  gap: 8px;
+}
+.ux-site-btn {
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--bar);
+  border-radius: 9px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.ux-site-btn:hover {
+  border-color: var(--ink-soft);
+}
+.ux-site-btn.is-main,
+.ux-site-btn.is-main:hover {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+
+/* A row opened from elsewhere (lib/settingsNav.ts: the sidebar's kill switch), marked a moment by a line in our blue. */
+.ux-setrow[data-asked] {
+  border-radius: 12px;
+  outline: 2px solid var(--digi);
+  outline-offset: 6px;
+}

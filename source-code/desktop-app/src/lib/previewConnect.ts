@@ -4,18 +4,16 @@
    Nothing in here may be imported by production code paths. */
 
 import { countryName, type CheckResult } from "./checker";
-import { FREE_COUNTRIES } from "./connect";
 import type { Place } from "./places";
 import { hashSeed, mulberry32 } from "./preview";
-import { demoPlaceForRelay, demoProxyLine, demoSampleGroup } from "./previewPlaces";
+import { ROUND } from "./picks";
+import { onWho, who, type Who } from "./previewWho";
+import { demoCreditUsage, demoFoundAt, demoNotAnswering, demoPlaceForRelay, demoPlaceName, demoProxyLine, demoSampleGroup } from "./previewPlaces";
 import { DEFAULT_PROBE_URL } from "./settings";
 import {
   isMobile,
   type DnsLeak,
   type ConnectStatus,
-  type FreeCountry,
-  type FreeExit,
-  type FreeTest,
   type RelayHealth,
   type SourceInfo,
   type SystemProxySupport,
@@ -53,6 +51,7 @@ const CITY_AT: Record<string, readonly [number, number]> = {
   Bangalore: [12.97, 77.59],
   Sydney: [-33.87, 151.21],
   Melbourne: [-37.81, 144.96],
+  Madrid: [40.42, -3.7],
 };
 
 // The first exit is the one ?demo=connect lands on, so the store screenshots
@@ -70,10 +69,6 @@ type Demo = {
   source: SourceInfo;
   systemProxy: boolean;
   exit: number;
-  /** A free proxy picked from the Free tab's list, until the first rotation. */
-  picked: Exit | null;
-  /** The free country asked for: "New IP" stays in it, like the real pool. */
-  freeCountry: string | null;
   health: RelayHealth;
   rotations: number;
   probes: number;
@@ -85,6 +80,13 @@ type Demo = {
 
 let demo: Demo | null = null;
 let autoStarted = false;
+/* Whoever is not looking keeps their connection (previewWho.ts); a first start begins with none. */
+const away: Record<Who, Demo | null> = { samples: null, fresh: null };
+onWho((before, after) => {
+  away[before] = demo;
+  demo = after === "fresh" ? null : away[after];
+  tellRelayChanged(!!demo);
+});
 
 /* The pretend relay says it started or stopped the way the app does (its
    "relay-changed" event), so the window reads its places again after a
@@ -120,7 +122,13 @@ function idle(): ConnectStatus {
 }
 
 function wantsAutoConnect(): boolean {
-  return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "connect";
+  if (typeof window === "undefined" || who() === "fresh") return false;
+  return ROUND || new URLSearchParams(window.location.search).get("demo") === "connect";
+}
+
+/** `?demo=connect&stopped`: connected, and the proxy stopped answering, so that state can be looked at too. */
+function wantsStopped(): boolean {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("stopped");
 }
 
 function hostOf(url: string): string {
@@ -166,135 +174,12 @@ function describeRotation(r: { rule: string; n?: number }): string {
   }
 }
 
-function poolLabel(e: Exit, port = 80, scheme = "http"): { detail: string; in_use: string } {
-  return { detail: `${e.ip}:${port} (${e.city}, ${e.cc}) ${e.ms}ms`, in_use: `${scheme}://${e.ip}:${port} (no login)` };
-}
-
-/* The Free tab's list. Every address is from the ranges set aside for
-   examples (RFC 5737); the networks are the preview's usual pretend ones
-   (the store pictures swap them for example names). The same country and
-   protocol always give the same list and the same test answers. */
-
-const FREE_CITIES: Record<string, string[]> = {
-  US: ["Ashburn", "Dallas", "Los Angeles", "New York"],
-  GB: ["London", "Manchester"],
-  DE: ["Frankfurt", "Berlin", "Nuremberg"],
-  FR: ["Paris", "Roubaix"],
-  NL: ["Amsterdam", "Rotterdam"],
-  CA: ["Toronto", "Montreal"],
-  JP: ["Tokyo", "Osaka"],
-  SG: ["Singapore"],
-  BR: ["São Paulo", "Rio de Janeiro"],
-  IN: ["Mumbai", "Bangalore"],
-  AU: ["Sydney", "Melbourne"],
-};
-const FREE_NETWORKS = ["DigitalOcean", "Amazon AWS", "Hetzner Online", "Akamai Linode"];
-const FREE_RANGES = ["192.0.2", "198.51.100", "203.0.113"];
-/* The engine's own words for a proxy that fails the test (proxy-engine/
-   hproxy-relay/src/pool.rs, reason_from), so the preview fails like the app. */
-const FREE_FAILURES = [
-  "did not answer within 10 seconds",
-  "hands out its own HTTPS certificates, so it could read what you send",
-  "refused the connection",
-  "does not relay HTTPS",
-];
-
-/** Every free proxy the preview has listed, by host:port, so a picked one can
-    be connected to with its place. */
-const freeSeen = new Map<string, FreeExit>();
-
-export async function demoFreeList(country: string | null, socks5: boolean): Promise<FreeExit[]> {
-  await pretendWait(700);
-  const rng = mulberry32(hashSeed(`free|${country ?? ""}|${socks5}`));
-  const codes = country ? [country.toUpperCase()] : FREE_COUNTRIES.map(([c]) => c).filter(Boolean);
-  const ports = socks5 ? [1080, 4145, 5678, 1088] : [8080, 3128, 80, 8888, 8000, 999];
-  const list: FreeExit[] = [];
-  for (let i = 0; i < 24; i++) {
-    const cc = codes[Math.floor(rng() * codes.length)];
-    const cities = FREE_CITIES[cc] ?? [""];
-    const e: FreeExit = {
-      host: `${FREE_RANGES[Math.floor(rng() * FREE_RANGES.length)]}.${1 + Math.floor(rng() * 254)}`,
-      port: ports[Math.floor(rng() * ports.length)],
-      country: cc,
-      city: cities[Math.floor(rng() * cities.length)],
-      network: FREE_NETWORKS[Math.floor(rng() * FREE_NETWORKS.length)],
-      latency_ms: 60 + Math.floor(rng() * 700),
-    };
-    freeSeen.set(`${e.host}:${e.port}`, e);
-    list.push(e);
-  }
-  return list;
-}
-
-/** The pool's countries as `/api/vpn/countries` gave them on 2026-09-30. */
-const FREE_POOL_COUNTRIES = `
-  US:1612 ID:1040 CN:306 PH:156 BR:151 RU:148 CO:144 IN:130 MX:118 FR:113 BD:108 DE:102 VN:95 EC:74 SG:72
-  VE:66 AR:65 DO:52 HK:52 TH:50 JP:49 CA:48 TR:40 PE:40 NL:39 PK:37 ZA:37 KH:34 UA:32 KR:30 IR:29 GB:29 CL:28
-  KE:27 AU:26 EG:26 LY:24 PL:23 MY:23 PY:21 ES:21 FI:21 NG:20 BG:19 HN:17 NP:15 IT:13 GT:13 HU:13 TW:13 CH:12
-  IL:11 SY:11 GE:10 UZ:10 AE:9 KZ:9 RO:9 RS:9 SC:9 SE:9 AL:8 CZ:8 BO:8 IQ:8 IE:6 PR:6 EE:6 LV:5 AM:5 PA:5 TZ:4
-  BW:4 AT:4 AF:4 BI:4 MN:4 SI:4 GH:4 KG:3 GQ:3 LB:3 MM:3 MW:3 PS:3 XK:3 SN:3 BE:3 UG:3 GR:3 SA:2 HR:2 AZ:2
-  MZ:2 ME:2 CR:2 MO:2 CM:2 CG:2 SK:2 QA:2 LK:1 MA:1 BA:1 UY:1 GM:1 PG:1 CD:1 LT:1 NZ:1 BY:1 LS:1 YE:1 CY:1
-  YT:1 DK:1 SL:1 JM:1 BJ:1 BF:1`;
-
-export async function demoFreeCountries(): Promise<FreeCountry[]> {
-  await pretendWait(400);
-  return FREE_POOL_COUNTRIES.trim()
-    .split(/\s+/)
-    .map((pair) => {
-      const [code, count] = pair.split(":");
-      return { code, count: Number(count) };
-    });
-}
-
-export async function demoFreeTest(host: string, port: number): Promise<FreeTest> {
-  const rng = mulberry32(hashSeed(`test|${host}:${port}`));
-  const works = rng() < 0.4;
-  // A proxy that works answers in under a few seconds; one that never answers
-  // takes the test's whole 10 seconds, shortened here so the preview moves.
-  await pretendWait(works ? 350 + rng() * 1800 : 600 + rng() * 3400);
-  if (works) return { ok: true, ms: 90 + Math.floor(rng() * 800) };
-  return { ok: false, why: FREE_FAILURES[Math.floor(rng() * FREE_FAILURES.length)] };
-}
-
-/** A picked free proxy as the pretend relay's exit, with its place. */
-function pickedExit(addr: string): { exit: Exit; port: number } | null {
-  const e = freeSeen.get(addr);
-  if (!e) return null;
-  return {
-    exit: {
-      ip: e.host,
-      cc: e.country,
-      country: countryName(e.country) ?? e.country,
-      city: e.city,
-      asn_org: e.network,
-      ms: 90 + (hashSeed(addr) % 700),
-      tz: FREE_ZONES[e.country] ?? "UTC",
-    },
-    port: e.port,
-  };
-}
-
-/** The time zone of each free country's pretend cities. */
-const FREE_ZONES: Record<string, string> = {
-  US: "America/New_York",
-  GB: "Europe/London",
-  DE: "Europe/Berlin",
-  FR: "Europe/Paris",
-  NL: "Europe/Amsterdam",
-  CA: "America/Toronto",
-  JP: "Asia/Tokyo",
-  SG: "Asia/Singapore",
-  BR: "America/Sao_Paulo",
-  IN: "Asia/Kolkata",
-  AU: "Australia/Sydney",
-};
-
 /* The pretend DNS leak test: a public resolver in the exit's country, or, for
    the exit that carries `dns`, in another one. Example addresses (RFC 5737). */
 export async function demoLeakDns(): Promise<DnsLeak> {
   await pretendWait(1600);
   if (!demo) throw new Error("not connected");
-  const exit = demo.picked ?? EXITS[demo.exit];
+  const exit = EXITS[demo.exit];
   const cc = exit.dns ?? exit.cc;
   return {
     state: "seen",
@@ -315,19 +200,14 @@ export async function demoLeakDns(): Promise<DnsLeak> {
     lines for the place (already without passwords). */
 function sourceInfo(place: Place, dialled: { lines: string[]; rule?: string; n?: number }, member: number): SourceInfo {
   if (place.kind === "proxy") return { kind: "fixed", size: 1, in_use: `http://${dialled.lines[0]}`, can_rotate: false };
-  if (place.kind === "group") {
-    return {
-      kind: "list",
-      size: dialled.lines.length,
-      rotation: describeRotation({ rule: dialled.rule ?? "on_failure", n: dialled.n }),
-      in_use: `http://${dialled.lines[member] ?? ""}`,
-      can_rotate: true,
-      member,
-    };
-  }
-  const picked = place.exit ? pickedExit(place.exit) : null;
-  const scheme = place.socks5 ? "socks5" : "http";
-  return { kind: "pool", ...(picked ? poolLabel(picked.exit, picked.port, scheme) : poolLabel(EXITS[0], 80, scheme)), can_rotate: true };
+  return {
+    kind: "list",
+    size: dialled.lines.length,
+    rotation: describeRotation({ rule: dialled.rule ?? "on_failure", n: dialled.n }),
+    in_use: `http://${dialled.lines[member] ?? ""}`,
+    can_rotate: true,
+    member,
+  };
 }
 
 export function demoConnectStatus(): ConnectStatus {
@@ -337,8 +217,24 @@ export function demoConnectStatus(): ConnectStatus {
   }
   if (!demo) return idle();
   const now = Date.now();
+  if (wantsStopped())
+    demo.health = {
+      ok: false,
+      error: "timed out: the proxy did not answer",
+      failures_in_a_row: 3,
+      checked_at_ms: now,
+      target: hostOf(demo.probeUrl),
+      reflects_exit: true,
+    };
   const elapsed = now - demo.startedAt;
-  const down = Math.floor((elapsed / 1000) * 41.3 * 1024);
+  // Pretend traffic that breathes like browsing: about 41 KB/s down and a ninth of it up, each
+  // rising and falling on its own, so the Dashboard's chart has a real shape. The bytes are the
+  // sum of the rate B(1 + a sin(t/p) + b sin(t/q + f)), worked out, so they only ever grow.
+  // Through a proxy that stopped nothing more goes: the sum stays where the first seconds left it.
+  const t = wantsStopped() ? 6 : elapsed / 1000;
+  const base = 41.3 * 1024;
+  const down = Math.floor(base * (t + 0.5 * 2.4 * (1 - Math.cos(t / 2.4)) + 0.25 * 0.85 * (Math.cos(1) - Math.cos(t / 0.85 + 1))));
+  const up = Math.floor((base / 9) * (t + 0.7 * 1.6 * (Math.cos(2) - Math.cos(t / 1.6 + 2))));
   return {
     running: true,
     listen: "127.0.0.1:8080",
@@ -353,28 +249,11 @@ export function demoConnectStatus(): ConnectStatus {
       active: 1 + (Math.floor(elapsed / 900) % 3),
       failures: 0,
       rotations: demo.rotations,
-      bytes_up: Math.floor(down / 9),
+      bytes_up: up,
       bytes_down: down,
     },
     health: demo.health,
     place: demo.place,
-  };
-}
-
-/** A pretend free exit in `cc` for "Pick one for me": the country's first
-    city, so the card and the map say the place that was asked for. */
-function freeExitIn(cc: string): Exit | null {
-  const code = cc.toUpperCase();
-  const city = FREE_CITIES[code]?.[0];
-  if (!city) return null;
-  return {
-    ip: `${FREE_RANGES[hashSeed(code) % FREE_RANGES.length]}.${20 + (hashSeed(city) % 200)}`,
-    cc: code,
-    country: countryName(code) ?? code,
-    city,
-    asn_org: FREE_NETWORKS[hashSeed(code) % FREE_NETWORKS.length],
-    ms: 120 + (hashSeed(city) % 400),
-    tz: FREE_ZONES[code] ?? "UTC",
   };
 }
 
@@ -387,18 +266,13 @@ export function demoConnectSetWhole(on: boolean): ConnectStatus {
 export function demoConnectStart(place: Place, systemProxy: boolean, probeUrl?: string, member?: number): ConnectStatus {
   const now = Date.now();
   const url = probeUrl?.trim() || DEFAULT_PROBE_URL;
-  const picked =
-    place.kind === "free"
-      ? place.exit
-        ? (pickedExit(place.exit)?.exit ?? null)
-        : place.country
-          ? freeExitIn(place.country)
-          : null
-      : null;
   // Read before anything changes, like the real one: a place that is gone,
   // or a member it does not have, must not cost the connection there is.
   const dialled = demoPlaceForRelay(place);
   if (!dialled) throw new Error(place.kind === "group" ? "that group is not here any more" : "that proxy is not saved here any more");
+  creditNow();
+  // As the engine does: a place is tested before anything changes, and one that does not answer connects nothing.
+  if (place.kind === "proxy" && demoNotAnswering(place.id)) throw new Error("timed out: the proxy did not answer");
   const first = member ?? 0;
   if (place.kind === "group" && !(first >= 0 && first < dialled.lines.length)) throw new Error(noMember(first));
   const source = sourceInfo(place, dialled, first);
@@ -411,9 +285,7 @@ export function demoConnectStart(place: Place, systemProxy: boolean, probeUrl?: 
     source,
     systemProxy,
     exit,
-    picked,
-    freeCountry: place.kind === "free" ? place.country.toUpperCase() || null : null,
-    health: healthFor(picked ?? EXITS[exit], now, 0, url),
+    health: healthFor(EXITS[exit], now, 0, url),
     rotations: 0,
     probes: 0,
     probeUrl: url,
@@ -421,6 +293,12 @@ export function demoConnectStart(place: Place, systemProxy: boolean, probeUrl?: 
     member: first,
   };
   if (place.kind === "group") demo.health = healthFor(EXITS[first % EXITS.length], now, 0, url);
+  // One whose place is known from its last check comes out exactly there: its row, the map and the top agree.
+  const found = place.kind === "proxy" ? demoFoundAt(place.id) : null;
+  if (found) {
+    const [city, country] = found.place.split(", ");
+    demo.health = healthFor({ ...EXITS[exit], ip: found.ip, cc: found.cc.toUpperCase(), country: country ?? city, city, ms: found.ms }, now, 0, url);
+  }
   tellRelayChanged(true);
   return demoConnectStatus();
 }
@@ -434,7 +312,6 @@ function onMember(i: number): ConnectStatus {
   demo.member = i;
   demo.exit = i % EXITS.length;
   demo.rotations += 1;
-  demo.picked = null;
   demo.health = healthFor(EXITS[demo.exit], Date.now(), 0, demo.probeUrl);
   demo.source = { ...demo.source, in_use: `http://${demo.lines[i]}`, member: i };
   tellRelayChanged(true);
@@ -444,7 +321,6 @@ function onMember(i: number): ConnectStatus {
 export function demoConnectBack(): ConnectStatus {
   if (!demo) throw new Error("not connected");
   if (demo.source.kind === "fixed") throw new Error("this is your own proxy, there is nothing to switch to");
-  if (demo.source.kind === "pool") throw new Error("free proxies are found as they are needed, so there is none to go back to");
   return onMember((demo.member - 1 + demo.lines.length) % demo.lines.length);
 }
 
@@ -453,39 +329,35 @@ export function demoConnectMember(i: number): ConnectStatus {
   return onMember(i);
 }
 
+/* For the preview's tests (tools/app-preview/flow.mjs): the name of the place the pretend relay goes through. */
+if (typeof window !== "undefined") (window as unknown as { __connected?: () => string | null }).__connected = () => (demo ? demoPlaceName(demo.place) : null);
+
+/** What went through the place connected now goes to it, as the app counts it at a stop or a move (connect.rs). Each
+    start here begins its counters at zero, so the whole of them is what this connection carried. */
+function creditNow(): void {
+  if (!demo) return;
+  const stats = demoConnectStatus().stats;
+  if (stats) demoCreditUsage(demo.place, stats.bytes_up, stats.bytes_down);
+}
+
 export function demoConnectStop(): ConnectStatus {
+  creditNow();
   demo = null;
   tellRelayChanged(false);
   return idle();
 }
 
-/** The next pretend exit in the same free country: its next city. */
-function nextFreeExit(cc: string, rotations: number): Exit | null {
-  const first = freeExitIn(cc);
-  const cities = FREE_CITIES[cc] ?? [];
-  if (!first || !cities.length) return null;
-  const city = cities[rotations % cities.length];
-  return { ...first, city, ip: `${FREE_RANGES[rotations % FREE_RANGES.length]}.${30 + ((hashSeed(city) + rotations * 37) % 200)}` };
-}
-
 export function demoConnectRotate(): ConnectStatus {
   if (!demo) throw new Error("not connected");
   if (demo.source.kind === "list") return onMember((demo.member + 1) % demo.lines.length);
-  demo.exit = (demo.exit + 1) % EXITS.length;
-  demo.rotations += 1;
-  const inCountry = demo.freeCountry ? nextFreeExit(demo.freeCountry, demo.rotations) : null;
-  demo.picked = inCountry;
-  const e = inCountry ?? EXITS[demo.exit];
-  demo.health = healthFor(e, Date.now(), 0, demo.probeUrl);
-  if (demo.source.kind === "pool") demo.source = { ...demo.source, ...poolLabel(e) };
-  tellRelayChanged(true);
-  return demoConnectStatus();
+  // A single proxy has one address, as the engine says (hproxy-relay/src/source.rs).
+  throw new Error("this is your own proxy, there is nothing to switch to");
 }
 
 export function demoConnectProbe(): ConnectStatus {
   if (!demo) throw new Error("not connected");
   demo.probes += 1;
-  demo.health = healthFor(demo.picked ?? EXITS[demo.exit], Date.now(), ((demo.probes * 7) % 23) - 11, demo.probeUrl);
+  demo.health = healthFor(EXITS[demo.exit], Date.now(), ((demo.probes * 7) % 23) - 11, demo.probeUrl);
   return demoConnectStatus();
 }
 

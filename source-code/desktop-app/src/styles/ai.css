@@ -1,0 +1,726 @@
+/* Use with AI (components/UseWithAi.tsx), 2026-11-30: the AI apps as big cards with their
+   real logos, cut like the sidebar's cards (styles/sidenav.css) and the Dashboard's
+   (styles/dash.css): 14 px corners, the logo on top, the name bold below, the pressed one
+   solid blue. Solid fills only, hovers colour a hairline. */
+
+.ai {
+  --ai-card: var(--canvas);
+  --ai-line: var(--bar);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 8px 24px 32px;
+}
+[data-theme="midnight"] .ai {
+  --ai-card: var(--surface);
+  --ai-line: var(--hairline);
+}
+.ai-cap {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.ai-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.ai-head p {
+  max-width: 64ch;
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+
+/* The AI apps: press yours, it copies what that app needs. */
+.ai-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1240px) {
+  .ai-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .ai-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .ai-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ai-app {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 120px;
+  padding: 15px 15px 13px;
+  border: 1px solid var(--ai-line);
+  border-radius: 14px;
+  background: var(--ai-card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease,
+    transform 160ms ease;
+}
+.ai-app:hover {
+  border-color: var(--digi);
+}
+.ai-app:active {
+  transform: scale(0.98);
+}
+.ai-logo {
+  display: flex;
+  margin-bottom: auto;
+  color: var(--mark, var(--ink));
+  transition: color 200ms ease;
+}
+.ai-logo svg {
+  width: 28px;
+  height: 28px;
+}
+.ai-app b {
+  margin-top: 18px;
+  line-height: 1.25;
+  font-size: 15.5px;
+  font-weight: 750;
+}
+.ai-app small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  margin-top: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.ai-app small svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.ai-app[data-on] {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+.ai-app[data-on] :is(.ai-logo, small) {
+  color: #ffffff;
+}
+
+/* Under the cards: where to paste it, and what was copied. An AI with two apps shows both side by
+   side, each with its own Copy. */
+.ai-paste {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px 28px;
+  padding: 16px 18px;
+  border: 1px solid var(--ai-line);
+  border-radius: 14px;
+  background: var(--ai-card);
+}
+.ai-paste[data-ways="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ai-way {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.ai-paste[data-ways="2"] .ai-way + .ai-way {
+  padding-left: 28px;
+  border-left: 1px solid var(--ai-line);
+}
+.ai-way .ai-paste-where {
+  display: block;
+  line-height: 1.55;
+}
+.ai-way-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--ink);
+}
+.ai-paste-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ink-mute);
+}
+.ai-paste-where b {
+  color: var(--ink);
+}
+.ai-paste-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--ink);
+}
+.ai-paste-done svg {
+  width: 18px;
+  height: 18px;
+  color: var(--warn);
+}
+.ai-paste-done[data-ok] svg {
+  color: var(--ok);
+}
+.ai-paste pre {
+  align-self: stretch;
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--ai-line);
+  border-radius: 10px;
+  background: var(--ai-card);
+  white-space: pre-wrap;
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.ai-again {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--ai-line);
+  border-radius: 10px;
+  background: var(--ai-card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color 200ms ease,
+    color 200ms ease;
+}
+.ai-again svg {
+  width: 14px;
+  height: 14px;
+}
+.ai-again:hover {
+  border-color: var(--digi);
+  color: var(--accent-ink);
+}
+/* The moment it copied: the button itself says so, in our blue. */
+.ai-again[data-flash],
+.ai-again[data-flash]:hover {
+  border-color: var(--digi);
+  background: var(--digi);
+  color: #ffffff;
+}
+
+/* Then just ask: quotes, a line in our blue beside each. */
+.ai-asks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+.ai-asks-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+.ai-asks-list p {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--digi);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .ai-paste[data-ways="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-paste[data-ways="2"] .ai-way + .ai-way {
+    padding: 18px 0 0;
+    border-top: 1px solid var(--ai-line);
+    border-left: 0;
+  }
+}
+@media (max-width: 700px) {
+  .ai {
+    padding: 4px 12px 24px;
+  }
+  .ai-asks-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- B and C: one AI at a time (UseWithAi.tsx, OneAtATime) ----------
+   The first one open from the start, its one step in a sentence, its text large and one big Copy that says it copied.
+   B: the AI apps in a list on the left, the one chosen on the right. C: the logos in a row, the one chosen on one blue
+   panel. Under both, what to ask it then, as the messages you would send. */
+.ai-two {
+  display: grid;
+  grid-template-columns: clamp(220px, 24cqi, 268px) minmax(0, 1fr);
+  gap: clamp(20px, 3cqi, 40px);
+  align-items: start;
+}
+.ai-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-list button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 56px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ai-card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.ai-list button:hover b {
+  color: var(--accent-ink);
+}
+.ai-list button .ai-logo {
+  margin: 0;
+}
+.ai-list button .ai-logo svg {
+  width: 22px;
+  height: 22px;
+}
+.ai-list button b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 750;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ai-list button[aria-current="page"] {
+  background: #0158ff;
+  color: #ffffff;
+}
+.ai-list button[aria-current="page"] :is(b, .ai-logo) {
+  color: #ffffff;
+}
+.ai-one {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 28px 30px 30px;
+  border-radius: 20px;
+  background: var(--ai-card);
+  animation: rise-in 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ai-one-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ai-one-head .ai-logo {
+  margin: 0;
+}
+.ai-one-head .ai-logo svg {
+  width: 34px;
+  height: 34px;
+}
+.ai-one-head h2,
+.ai-blue h2 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.ai-ways {
+  margin-top: 18px;
+}
+.ai-ways .ux-seg-btn {
+  height: 42px;
+  padding: 0 18px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.ai-where {
+  max-width: 64ch;
+  margin: 18px 0 0;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.55;
+  color: var(--ink-mute);
+}
+.ai-where b {
+  color: var(--ink);
+}
+.ai-text {
+  max-height: 300px;
+  margin: 18px 0 0;
+  overflow: auto;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--ai-line);
+  color: var(--ink);
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, monospace;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* One big Copy: our blue, and once it copied a check and the words, until the next copy. */
+.ai-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 56px;
+  margin-top: 16px;
+  padding: 0 30px;
+  border: 0;
+  border-radius: 14px;
+  background: #0158ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.ai-copy:hover {
+  background: #1f6cff;
+}
+.ai-copy svg {
+  width: 19px;
+  height: 19px;
+}
+.ai-copy[data-done="no"] {
+  background: var(--danger);
+}
+.ai-copy:focus-visible {
+  outline: 2px solid var(--digi);
+  outline-offset: 3px;
+}
+.ai-b .ai-copy {
+  align-self: flex-start;
+  min-width: 260px;
+}
+/* What to ask it then: the messages you would send, our blue, from the right as in a chat. */
+.ai-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 30px;
+}
+.ai-chat > b {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.ai-chat > p {
+  max-width: min(520px, 88%);
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: #0158ff;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+/* C: the logos in a row, the chosen one marked by a bar of our blue under it. */
+.ai-logos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ai-line);
+}
+.ai-logos button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 98px;
+  padding: 12px 4px 14px;
+  border: 0;
+  background: none;
+  color: var(--ink-mute);
+  font: inherit;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+.ai-logos button .ai-logo {
+  margin: 0;
+}
+.ai-logos button .ai-logo svg {
+  width: 30px;
+  height: 30px;
+}
+.ai-logos button span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ai-logos button:hover,
+.ai-logos button[aria-selected="true"] {
+  color: var(--ink);
+}
+.ai-logos button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  bottom: -7px;
+  left: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: #0158ff;
+}
+.ai-blue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-areas:
+    "words text"
+    "words copy";
+  gap: 16px 32px;
+  align-items: start;
+  padding: clamp(26px, 3.4cqi, 40px);
+  border-radius: 24px;
+  background: radial-gradient(130% 140% at 12% 18%, #2a6dff 0%, #0158ff 42%, #0146cc 100%);
+  color: #ffffff;
+  animation: rise-in 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ai-blue-words {
+  grid-area: words;
+  min-width: 0;
+}
+.ai-blue .ai-where {
+  color: #dce7ff;
+}
+.ai-blue .ai-where b {
+  color: #ffffff;
+}
+.ai-blue .ai-text {
+  grid-area: text;
+  margin: 0;
+  background: #ffffff;
+  box-shadow: none;
+  color: #0a1020;
+}
+.ai-blue .ai-copy {
+  grid-area: copy;
+  justify-self: stretch;
+  margin: 0;
+  background: #ffffff;
+  color: #0158ff;
+}
+.ai-blue .ai-copy:hover {
+  background: #ffffff;
+  color: #0146cc;
+}
+.ai-blue .ai-copy[data-done="no"] {
+  background: #ffffff;
+  color: var(--danger);
+}
+.ai-c .ai-chat {
+  margin-top: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-one,
+  .ai-blue {
+    animation: none;
+  }
+}
+@container page (max-width: 899px) {
+  .ai-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-blue {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "words"
+      "text"
+      "copy";
+  }
+}
+@container page (max-width: 479px) {
+  .ai-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-one {
+    padding: 22px 18px;
+  }
+  .ai-b .ai-copy {
+    align-self: stretch;
+    min-width: 0;
+  }
+  .ai-logos button {
+    width: 76px;
+  }
+}
+/* The two apps of one AI: each a solid button of its own, the chosen one our blue (white on the blue panel), as every
+   other choice in Settings. */
+.ai-ways .ux-seg {
+  gap: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+.ai-ways .ux-seg > .ux-pill {
+  display: none;
+}
+.ai-ways .ux-seg-btn {
+  border: 1px solid var(--bar);
+  border-radius: 12px;
+  color: var(--ink);
+}
+.ai-ways .ux-seg-btn:hover {
+  border-color: var(--digi);
+}
+.ai-ways .ux-seg-btn.is-on {
+  border-color: #0158ff;
+  background: #0158ff;
+  color: #ffffff;
+}
+.ai-blue .ai-ways .ux-seg {
+  background: none;
+}
+.ai-blue .ai-ways .ux-seg-btn {
+  border-color: #6f9dff;
+  color: #ffffff;
+}
+.ai-blue .ai-ways .ux-seg-btn:hover {
+  border-color: #ffffff;
+}
+.ai-blue .ai-ways .ux-seg-btn.is-on {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: #0158ff;
+}
+
+/* A step's name is one thing on the screen: "Edit mcp.json" never breaks in two. */
+:is(.ai-where, .ai-paste-where) b {
+  white-space: nowrap;
+}
+
+/* ---------- 2026-12-26: Every AI's note folded, C's row centred, no examples ----------
+   The long note shows its first lines in grey, a press on it (or under it) shows it whole. C's row of AIs stands in the
+   middle with room between them, Every AI set apart from the AIs by a hairline, and the panel further below it. */
+.ai-fold {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ai-blue .ai-fold {
+  grid-area: text;
+}
+.ai-fold:not([data-whole]) .ai-text {
+  max-height: 150px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  cursor: pointer;
+  -webkit-mask-image: linear-gradient(#000 45%, transparent 100%);
+  mask-image: linear-gradient(#000 45%, transparent 100%);
+}
+.ai-blue .ai-fold:not([data-whole]) .ai-text {
+  color: #5b6478;
+}
+.ai-fold[data-whole] .ai-text {
+  max-height: 460px;
+}
+.ai-fold-btn {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--digi);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.ai-blue .ai-fold-btn {
+  color: #ffffff;
+}
+.ai-fold-btn:hover {
+  color: var(--digi-hover);
+}
+.ai-blue .ai-fold-btn:hover {
+  color: #dbe6ff;
+}
+html[data-shell="side"] .ai-c .ai-logos {
+  justify-content: center;
+  gap: 6px 18px;
+  margin-bottom: 14px;
+  padding: 8px 0 12px;
+}
+html[data-shell="side"] .ai-c .ai-logos button[data-apart] {
+  margin-right: 10px;
+}
+html[data-shell="side"] .ai-c .ai-logos button[data-apart]::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  right: -15px;
+  bottom: 22px;
+  width: 1px;
+  background: var(--ai-line);
+}
+.ai-head[data-no-title] p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}

@@ -37,10 +37,11 @@ export function readWindowStorage(): WindowStorage {
   };
 }
 
-/** A picked place in the old storage's words: a line, a list's id, or a free country. */
+/** A picked place in the old storage's words: a line or a list's id. A free country picked there
+    is left behind: free proxies left the app on 2026-11-30. */
 function isTarget(t: unknown): boolean {
   if (!isObject(t)) return false;
   if (t.kind === "fixed") return typeof t.line === "string" && t.line.trim() !== "";
   if (t.kind === "list") return typeof t.id === "string";
-  return t.kind === "free" && (t.country === undefined || typeof t.country === "string");
+  return false;
 }

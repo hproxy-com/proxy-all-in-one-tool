@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Phase } from "./ConnectionCard";
+import type { Phase } from "./ConnectionParts";
 import { COUNTRY_CELLS, GRID, LABELS, OTHER_LAND } from "./worldDots";
 
 /* The Map look's picture (lib/look.ts): every land cell of the world as a dot,
@@ -86,11 +86,35 @@ export function cellOf(lat: number, lon: number): readonly [number, number] {
   return [(lon + 180) / 3, (84 - lat) / 3];
 }
 
+/** A country's largest piece: its cells that touch, or lie at most one empty cell apart. France without its
+    overseas departments and the United States without Alaska, whose whole spread made the map stop far out. */
+export function mainland(cells: number[]): number[] {
+  const left = new Set(cells);
+  let best: number[] = [];
+  while (left.size) {
+    const [first] = left;
+    left.delete(first);
+    const piece = [first];
+    for (let i = 0; i < piece.length; i++) {
+      const x = piece[i] % GRID.cols;
+      const y = Math.floor(piece[i] / GRID.cols);
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx;
+          const near = (y + dy) * GRID.cols + nx;
+          if (nx >= 0 && nx < GRID.cols && left.delete(near)) piece.push(near);
+        }
+    }
+    if (piece.length > best.length) best = piece;
+  }
+  return best;
+}
+
 /** The box to fly in to, in cells, in the strip's own shape and inside the
     world: around the city when it is known, else the middle of the country,
-    wide enough to hold the whole country with room around it. */
+    wide enough to hold its mainland with room around it. */
 export function zoomBox(cc: string, city?: readonly [number, number]): Box | null {
-  const cells = cellsOf(COUNTRY_CELLS[cc] ?? "");
+  const cells = mainland(cellsOf(COUNTRY_CELLS[cc] ?? ""));
   const label = LABELS[cc];
   let minX: number, minY: number, maxX: number, maxY: number;
   if (cells.length) {
@@ -107,6 +131,19 @@ export function zoomBox(cc: string, city?: readonly [number, number]): Box | nul
   const h = (w * VIEW_H) / VIEW_W;
   const [cx, cy] = city ?? [(minX + maxX) / 2, (minY + maxY) / 2];
   return { x: clamp(cx - w / 2, 0, VIEW_W - w), y: clamp(cy - h / 2, FIRST_ROW, FIRST_ROW + VIEW_H - h), w, h };
+}
+
+/** A little closer than the whole world (the sidebar's card, 2026-12-31): the view a little over half the world's
+    width, so the country comes forward and the land around it stays in sight, the country right of the middle and a
+    little up (`at`, a share of the view), where the card's words on the left leave the world free. */
+export function nearBox(cc: string, city?: readonly [number, number], at: readonly [number, number] = [0.7, 0.42]): Box | null {
+  const b = zoomBox(cc, city);
+  if (!b) return null;
+  const w = Math.min(VIEW_W, Math.max(b.w, VIEW_W / 1.7));
+  const h = (w * VIEW_H) / VIEW_W;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  return { x: clamp(cx - w * at[0], 0, VIEW_W - w), y: clamp(cy - h * at[1], FIRST_ROW, FIRST_ROW + VIEW_H - h), w, h };
 }
 
 /** Between two boxes: the middle moves straight, the width in steps that
@@ -143,9 +180,21 @@ function colours(el: Element): { land: string; here: string } {
   return { land: `rgb(${mix.join(",")})`, here: s.getPropertyValue("--digi").trim() || "#0158ff" };
 }
 
-type Props = { cc?: string; phase?: Phase; zoom?: boolean; lat?: number | null; lon?: number | null };
+type Props = {
+  cc?: string;
+  phase?: Phase;
+  /** Fly in to the exit's country once connected: all the way in, or "slight", a little closer (nearBox). */
+  zoom?: boolean | "slight";
+  lat?: number | null;
+  lon?: number | null;
+  /** Countries lit besides, as "de us jp": where the proxies added just now come out. Each comes up on its own. */
+  lit?: string;
+};
 
-function DotMap({ cc, phase = "off", zoom = false, lat, lon }: Props) {
+/** How long a country takes to come up, in milliseconds. */
+const LIGHT_MS = 700;
+
+function DotMap({ cc, phase = "off", zoom = false, lat, lon, lit = "" }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cityRef = useRef<HTMLSpanElement>(null);
@@ -154,13 +203,15 @@ function DotMap({ cc, phase = "off", zoom = false, lat, lon }: Props) {
 
   const code = cc?.toLowerCase();
   const city = lat != null && lon != null ? cellOf(lat, lon) : undefined;
-  const target = (zoom && code && zoomBox(code, city)) || WORLD;
+  const target = (zoom && code && (zoom === "slight" ? nearBox(code, city) : zoomBox(code, city))) || WORLD;
   const label = code ? LABELS[code] : undefined;
 
   // Everything the frames read, current without re-rendering.
   const now = useRef({ code, phase, city, label, fine, zoom });
   now.current = { code, phase, city, label, fine, zoom };
   const anim = useRef({ box: WORLD, from: WORLD, to: WORLD, start: 0, lit: 0, raf: 0, colours: null as null | { land: string; here: string } });
+  /** The countries lit besides, each with the moment it began to come up. */
+  const besides = useRef(new Map<string, number>());
 
   useEffect(() => {
     if (zoom && !fine) void loadFine().then(setFine, () => {});
@@ -204,6 +255,12 @@ function DotMap({ cc, phase = "off", zoom = false, lat, lon }: Props) {
       }
       ctx.fill();
     };
+    const lights = (here: Float32Array | undefined, cell: number, share: number, since: number) => {
+      if (!here) return;
+      ctx.globalAlpha = share * clamp((performance.now() - since) / LIGHT_MS, 0, 1);
+      ctx.fillStyle = a.colours!.here;
+      dots(here, Math.min(R_HERE * cell, R_HERE * base * 1.3));
+    };
     const layer = (world: { land: Float32Array; here?: Float32Array }, cell: number, share: number) => {
       if (share <= 0.01) return;
       ctx.globalAlpha = share;
@@ -217,6 +274,10 @@ function DotMap({ cc, phase = "off", zoom = false, lat, lon }: Props) {
     };
     layer(coarse(code), scale, 1 - fineShare);
     if (fine) layer(fineDots(fine, code), scale / 3, fineShare);
+    for (const [other, since] of besides.current) {
+      if (fineShare < 0.99) lights(coarse(other).here, scale, 1 - fineShare, since);
+      if (fine && fineShare > 0.01) lights(fineDots(fine, other).here, scale / 3, fineShare, since);
+    }
     ctx.globalAlpha = 1;
 
     // The city dot and the small country's ring sit over the canvas, in CSS pixels.
@@ -245,7 +306,8 @@ function DotMap({ cc, phase = "off", zoom = false, lat, lon }: Props) {
       const litTo = phase === "on" ? 1 : pulsing ? 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t / 260)) : 0;
       a.lit += (litTo - a.lit) * (reduce ? 1 : 0.14);
       draw();
-      const settled = flight >= 1 && !pulsing && Math.abs(litTo - a.lit) < 0.01;
+      const rising = !reduce && [...besides.current.values()].some((since) => t - since < LIGHT_MS + 40);
+      const settled = flight >= 1 && !pulsing && !rising && Math.abs(litTo - a.lit) < 0.01;
       if (settled) {
         a.lit = litTo;
         draw();
@@ -267,10 +329,24 @@ function DotMap({ cc, phase = "off", zoom = false, lat, lon }: Props) {
     run();
   }, [target.x, target.y, target.w, run]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The country lighting up, blinking, or going dark; the fine world arriving.
+  // The country lighting up, blinking, or going dark; the fine world arriving. The colours are
+  // read again too: what holds the map may give it others per phase (the Dashboard's banner is
+  // navy while off and blue once connected), and colours kept from the first frame painted dark
+  // dots on the blue.
   useEffect(() => {
+    anim.current.colours = null;
     run();
   }, [phase, code, fine, run]);
+
+  // More countries to light, or fewer: each new one comes up from now on, the others stay as they are.
+  useEffect(() => {
+    const since = performance.now();
+    const codes = new Set(lit.toLowerCase().split(" ").filter(Boolean));
+    const had = besides.current;
+    for (const other of [...had.keys()]) if (!codes.has(other)) had.delete(other);
+    for (const other of codes) if (!had.has(other)) had.set(other, since);
+    run();
+  }, [lit, run]);
 
   // The canvas at the screen's own resolution, redrawn when its size or the
   // look (white, dark, another background) changes.

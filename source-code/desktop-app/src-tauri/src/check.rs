@@ -470,6 +470,72 @@ fn push_notice(notices: &Arc<Mutex<Vec<String>>>, msg: &str) {
 
 /// Cancel the current run. In-flight probes finish on their own budget; no new
 /// ones start, and the window gets its `checker:done`.
+/// One judge as the Checker's Judges tab shows it (look K, 2026-12-26): how long it took to answer this computer,
+/// asked directly, no proxy in between; None when it did not answer in six seconds.
+#[derive(Debug, Serialize)]
+pub struct JudgeSeen {
+    pub name: &'static str,
+    pub url: String,
+    pub ms: Option<u64>,
+}
+
+/// The Judges and Your IP tabs: HProxy's judges (and the person's own) as this computer reaches them, and the address
+/// this computer shows, which the anonymity grade compares the exits against, with the lookup's record for it.
+#[derive(Debug, Serialize)]
+pub struct JudgesSeen {
+    pub judges: Vec<JudgeSeen>,
+    pub ip: Option<String>,
+    pub about: Option<serde_json::Value>,
+}
+
+/// The judges the checks ask, each once and at the same time, timed; then this computer's own address (the engine's
+/// own lookup, the one the grade uses) and where it is.
+#[tauri::command]
+pub async fn checker_judges(state: State<'_, AppState>, own: Option<String>) -> Result<JudgesSeen, String> {
+    use hproxy_probe::judge::{DEFAULT_ECHO_PLAIN, DEFAULT_ECHO_TLS, DEFAULT_TRACE_PLAIN, DEFAULT_TRACE_TLS};
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .no_proxy()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut list: Vec<(&'static str, String)> = vec![
+        ("Echo", DEFAULT_ECHO_PLAIN.into()),
+        ("Echo over HTTPS", DEFAULT_ECHO_TLS.into()),
+        ("Trace", DEFAULT_TRACE_PLAIN.into()),
+        ("Trace over HTTPS", DEFAULT_TRACE_TLS.into()),
+    ];
+    if let Some(url) = own
+        .map(|u| u.trim().to_string())
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+    {
+        list.push(("Your own", url));
+    }
+    let timed = futures::future::join_all(list.iter().map(|(_, url)| {
+        let (client, url) = (client.clone(), url.clone());
+        async move {
+            let started = Instant::now();
+            client
+                .get(&url)
+                .send()
+                .await
+                .ok()
+                .map(|_| started.elapsed().as_millis() as u64)
+        }
+    }))
+    .await;
+    let judges = list
+        .into_iter()
+        .zip(timed)
+        .map(|((name, url), ms)| JudgeSeen { name, url, ms })
+        .collect();
+    let ip = state.checker.own_ip().await;
+    let about = match &ip {
+        Some(ip) => state.geo.lookup(std::slice::from_ref(ip)).await.ok(),
+        None => None,
+    };
+    Ok(JudgesSeen { judges, ip, about })
+}
+
 #[tauri::command]
 pub fn cancel_checks(state: State<'_, AppState>) {
     if let Ok(cur) = state.current.lock() {

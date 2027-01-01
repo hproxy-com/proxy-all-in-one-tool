@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- First, so a crash in any script after it is caught (crash.js). -->
+    <script src="crash.js"></script>
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="controls.css" />
+    <link rel="stylesheet" href="proxies.css" />
+    <title>Your proxies · HProxy</title>
+  </head>
+  <!--
+    "Your proxies" (1.0.7): the computer app's My proxies, in a tab of its own
+    (desktop-app/src/components/connect/Destinations.tsx, AddProxies.tsx,
+    PasteReview.tsx). Opened from the popup (popup.js, openManager); a list
+    pasted into the popup's field arrives here and is tested at once.
+
+    A tab and never the popup, for two reasons: a list needs the room, and
+    Chrome closes a popup the moment a file picker opens.
+
+    proxies.js draws it; the connection itself and every test live in
+    background.js. Saved proxies stay in this browser's storage (hproxy_byo).
+  -->
+  <body>
+    <main class="page">
+      <header class="head">
+        <span class="brand" role="img" aria-label="HProxy">
+          <!-- the logo: written by a script, never by hand -->
+          <svg class="logo" viewBox="0 0 3477.48 730" aria-hidden="true">
+            <defs>
+              <linearGradient id="logo-h" x1="0" y1="0" x2="22" y2="26" gradientUnits="userSpaceOnUse">
+                <stop class="logo-1" offset="0" />
+                <stop class="logo-2" offset="0.5" />
+                <stop class="logo-3" offset="1" />
+              </linearGradient>
+            </defs>
+            <path class="logo-mark" transform="scale(28.0769)" d="M0 0C3.98547 0 7.21633 3.23086 7.21633 7.21633V26H0ZM14.2188 0H21.4351V26H14.2188ZM7.2349 26H0V15.9714C0 12.4548 2.85076 9.60408 6.36735 9.60408H14.2204V0H21.4367V10.4531C21.4367 13.9696 18.586 16.8204 15.0694 16.8204H7.2349Z" />
+            <path class="logo-word" d="M778.88 730V30H1042.28Q1126.88 30 1182.38 58.5Q1237.98 87.1 1265.18 135.9Q1292.38 184.8 1292.38 246.9Q1292.38 304.5 1266.18 353.4Q1240.08 402.3 1184.58 432.5Q1129.08 462.6 1042.28 462.6H913.88V730ZM913.88 353.5H1033.78Q1098.08 353.5 1126.48 324.6Q1154.78 295.6 1154.78 246.8Q1154.78 196.4 1126.48 168.1Q1098.08 139.9 1033.78 139.9H913.88ZM1362.78 730V234H1482.78L1495.58 327.1Q1513.98 294.8 1540.28 271.4Q1566.58 248 1601.08 235Q1635.58 222 1676.88 222V364.5H1639.88Q1608.58 364.5 1582.28 371.5Q1556.08 378.6 1537.08 394.7Q1518.08 410.7 1507.88 438.4Q1497.78 466.2 1497.78 507.6V730ZM1969.28 742Q1897.88 742 1840.18 708.8Q1782.38 675.7 1748.68 616.9Q1715.08 558.2 1715.08 482.4Q1715.08 405.3 1748.98 346.6Q1782.78 287.8 1840.68 254.9Q1898.58 222 1969.98 222Q2042.28 222 2099.98 254.9Q2157.78 287.8 2191.48 346.4Q2225.08 405 2225.08 482.3Q2225.08 558.7 2191.28 617.2Q2157.38 675.7 2099.48 708.8Q2041.58 742 1969.28 742ZM1969.48 625.5Q2002.08 625.5 2028.58 609.4Q2054.98 593.4 2071.28 561.3Q2087.58 529.2 2087.58 482Q2087.58 434.2 2071.48 402.4Q2055.48 370.6 2028.98 354.6Q2002.48 338.5 1970.38 338.5Q1939.08 338.5 1912.08 354.6Q1885.18 370.6 1868.88 402.5Q1852.68 434.4 1852.68 482.1Q1852.68 529.1 1868.88 561.3Q1885.18 593.4 1911.68 609.4Q1938.18 625.5 1969.48 625.5ZM2240.08 730 2422.08 482 2240.08 234H2385.68L2508.78 405.6L2631.78 234H2776.88L2594.98 482L2776.88 730H2631.78L2508.78 558.4L2385.68 730ZM2896.58 950 3020.58 674H2990.38L2787.68 234H2934.38L3080.08 551.6L3209.68 234H3353.58L3039.68 950ZM3394.68 735Q3357.38 735 3334.08 712.3Q3310.88 689.7 3310.88 657.5Q3310.88 624.1 3334.08 601.4Q3357.38 578.8 3394.68 578.8Q3431.38 578.8 3454.38 601.4Q3477.48 624.1 3477.48 657.5Q3477.48 689.7 3454.38 712.3Q3431.38 735 3394.68 735Z" />
+          </svg>
+          <!-- the logo's end -->
+        </span>
+        <span class="head-right">
+          <span class="head-now" id="headNow" hidden></span>
+          <!-- The HProxy account (1.2.0, optional): the dialog below. The head is filled while signed in. -->
+          <button type="button" class="btn btn--sm" id="accountBtn" title="Sign in with HProxy (optional)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5c1.3-3.4 3.9-5.2 7-5.2s5.7 1.8 7 5.2" /></svg>
+            <span id="accountBtnWords">Sign in</span>
+          </button>
+        </span>
+      </header>
+
+      <div class="title-row">
+        <div class="title-words">
+          <h1>Your proxies</h1>
+          <p class="title-sub" id="countWords">Kept in this browser only.</p>
+        </div>
+        <button type="button" class="btn btn--primary" id="addBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Add proxies
+        </button>
+      </div>
+
+      <!-- Add: one box for one proxy or a whole list, a file beside it (AddProxies.tsx). -->
+      <section class="add" id="addBox" aria-label="Add your proxies" hidden>
+        <!-- After an add that left lines out: what went in, and why the box is back. -->
+        <p class="add-left" id="addLeft" role="status" hidden></p>
+        <div class="add-box">
+          <div class="add-text">
+            <textarea id="boxText" spellcheck="false" aria-label="Your proxies" placeholder="Paste or type your proxies, one per line
+198.51.100.7:8080:user:pass
+user:pass@203.0.113.24:3128
+socks5://192.0.2.44:1080"></textarea>
+            <div class="add-corner">
+              <span class="add-ready" id="boxReady"></span>
+              <span class="add-keys" aria-hidden="true"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+              <button type="button" class="btn" id="addCancel">Cancel</button>
+              <button type="button" class="btn btn--primary" id="addGo" disabled title="Every one is tested before it is kept (Ctrl+Enter)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                <span id="addGoWords">Add and test</span>
+              </button>
+            </div>
+          </div>
+          <label class="drop" id="drop">
+            <input type="file" id="fileIn" accept=".txt,.csv,.list,text/plain,text/csv" hidden />
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z" /><path d="M14 3v4h4M9 13h6M9 17h6" /></svg>
+            <b>Drop a file here</b>
+            <span>or <u>choose one</u>: a .txt or .csv list, one proxy a line</span>
+          </label>
+        </div>
+        <p class="add-none" id="addNone">No proxies yet? <a href="https://hproxy.com/residential-proxies?utm_source=chrome-extension&amp;utm_medium=extension&amp;utm_content=proxies-page" target="_blank" rel="noopener">Get some on hproxy.com</a></p>
+      </section>
+
+      <!-- The review: every line read, tested, then added (PasteReview.tsx). -->
+      <section class="review" id="review" aria-label="The list you pasted" hidden>
+        <div class="review-head" role="status">
+          <div class="review-top">
+            <h2 id="reviewTitle"></h2>
+            <p id="reviewStatus"></p>
+          </div>
+          <i class="progress" aria-hidden="true"><i id="reviewBar"></i></i>
+        </div>
+        <div class="review-list" id="reviewList"></div>
+        <div class="extras" id="extras" hidden>
+          <label class="field">
+            <span id="extraDayWords">Expires on, if they do</span>
+            <input type="date" class="input" id="extraDay" />
+          </label>
+          <label class="field field--wide">
+            <span id="extraNoteWords">Note for all of them</span>
+            <input class="input" id="extraNote" maxlength="500" placeholder="Where they are from, what they are for" />
+          </label>
+        </div>
+        <button type="button" class="btn btn--sm" id="extrasOpen" title="One end date and one note for all of them, if you like">Add an end date or a note</button>
+        <div class="review-actions">
+          <button type="button" class="btn btn--lg" id="skipTesting" title="Add them now; the ones not tested yet are tested in your list">Skip testing</button>
+          <button type="button" class="btn btn--lg btn--primary" id="addMain"></button>
+          <button type="button" class="btn btn--lg" id="addAnyway" title="The ones that did not answer too: they may only be down a while"></button>
+          <button type="button" class="btn btn--lg" id="reviewCancel">Cancel</button>
+          <span class="room" id="roomWords" hidden></span>
+        </div>
+      </section>
+
+      <!-- The list: a bar, then every paste its own group (Destinations.tsx, pastes.ts). -->
+      <section class="list-area" id="listArea" aria-label="Your saved proxies" hidden>
+        <div class="bar" id="bar" role="toolbar" aria-label="Your proxies">
+          <label class="bar-search">
+            <input class="input input--search" id="search" placeholder="Search by name, address, login or place" aria-label="Search your proxies" />
+          </label>
+          <select class="select" id="order" aria-label="Order"></select>
+          <button type="button" class="btn" id="testAll" title="Check every saved proxy again">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+            <span id="testAllWords">Test all</span>
+          </button>
+          <button type="button" class="btn" id="selectBtn" title="Tick several and delete them at once">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+            Select
+          </button>
+          <!-- A file of every saved proxy, one line each, logins included (1.0.8, proxies.js exportSaved):
+               removing the extension deletes the list with it, and this file adds it back. -->
+          <button type="button" class="btn" id="exportAll" title="Save every proxy to a file, to add them back later">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" /></svg>
+            Export
+          </button>
+        </div>
+        <div class="bar bar--select" id="selectBar" role="toolbar" aria-label="Selected proxies" hidden>
+          <span class="select-count" id="selectCount"></span>
+          <button type="button" class="btn" id="selectAll">Select all</button>
+          <button type="button" class="btn btn--danger" id="deleteTicked" disabled title="Restore stays for 5 seconds after">Delete</button>
+          <button type="button" class="btn" id="selectDone" title="Done (Escape)">Cancel</button>
+        </div>
+        <div class="deadline" id="deadline" role="status" hidden>
+          <span id="deadWords"></span>
+          <button type="button" class="btn btn--sm btn--loss" id="removeDead"></button>
+        </div>
+        <!-- What a Test all, a Restore or an edit has to say (1.0.8, proxies.js sayList): the part of a
+             long list tested this time, a full list, a change that could not be kept. -->
+        <p class="list-note" id="listNote" role="status" hidden></p>
+        <div id="pastes"></div>
+        <p class="none" id="noneMatch" hidden></p>
+        <p class="kept" id="keptWords">Kept in this browser only. A proxy's login goes only to that proxy.</p>
+      </section>
+
+      <!-- The log (1.2.0, proxies.js "The log"): the pages loaded while this page is open, each with
+           the way its rule sent it and how it ended (chrome.webRequest, read only). Held in this
+           page, never stored or sent, gone when it closes. -->
+      <section class="log" id="logArea" aria-label="Log">
+        <div class="log-head">
+          <button type="button" class="fold" id="logFold" aria-expanded="false" aria-controls="logBody">
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" /></svg>
+            <span class="title">Log</span>
+            <span class="meta" id="logMeta">The pages loaded while this page is open, and the way each went</span>
+          </button>
+          <button type="button" class="btn btn--sm" id="logClear" hidden>Clear</button>
+        </div>
+        <div class="log-body" id="logBody" hidden>
+          <p class="log-none" id="logNone">Nothing loaded yet. Open a site in another tab: it shows up here, with the way it went.</p>
+          <div class="log-rows" id="logRows" role="log" aria-live="off"></div>
+          <p class="kept">Shown here only: nothing of it is stored or sent, and it is gone when this page closes.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- After a removal: how many went, and Restore, for 5 seconds. -->
+    <div class="restore" id="restoreBar" role="status" hidden>
+      <span id="restoreWords"></span>
+      <button type="button" id="restoreBtn">Restore</button>
+      <i class="restore-time" id="restoreTime" aria-hidden="true"></i>
+    </div>
+
+    <!-- A row's or a paste's ⋯ (proxies.js, openMenu). -->
+    <div class="menu" id="menu" role="menu" hidden></div>
+
+    <!-- "Name them?" when adding: one name for all, numbered, or Skip. The page behind dims: the
+         one see-through thing kept, the page behind an open dialog. -->
+    <div class="scrim" id="scrim" hidden></div>
+    <div class="dialog" id="nameDialog" role="dialog" aria-modal="true" aria-labelledby="nameTitle" hidden>
+      <div class="dialog-head">
+        <b id="nameTitle">Name them?</b>
+        <span class="optional">Optional</span>
+      </div>
+      <p class="dialog-words" id="nameWords"></p>
+      <label class="field">
+        <span id="nameLabel">One name for all, numbered</span>
+        <input class="input input--lg" id="nameInput" maxlength="60" />
+      </label>
+      <p class="dialog-preview" id="namePreview"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn--lg" id="nameBack">Back</button>
+        <button type="button" class="btn btn--lg" id="nameSkip">Skip</button>
+        <button type="button" class="btn btn--lg btn--primary" id="nameAdd" disabled></button>
+      </div>
+    </div>
+
+    <!-- The HProxy account (1.2.0, account.js; proxies.js "The HProxy account"). Optional. Signing in
+         happens here, in Chrome's own sign-in window (chrome.identity.launchWebAuthFlow): a page that
+         stays open receives the key, while the popup closes the moment that window takes the focus.
+         Opened by the button at the top, and by proxies.html#account (the popup's way here). -->
+    <div class="dialog" id="accountDialog" role="dialog" aria-modal="true" aria-labelledby="accountTitle" hidden>
+      <div class="dialog-head">
+        <b id="accountTitle">Sign in with HProxy</b>
+        <span class="optional" id="accountOptional">Optional</span>
+      </div>
+      <div class="account-out" id="accountOut">
+        <p class="dialog-words">Everything here works without an account. Signed in, your HProxy plans connect from the popup with a country, a city, rotating or sticky, and New IP. And if you like, a copy of these proxies is kept in your account, back on any computer where you sign in.</p>
+        <p class="dialog-words">Chrome opens the HProxy sign-in in a window of its own. The extension receives a key that connects your plans and cannot buy anything.</p>
+      </div>
+      <div class="account-in" id="accountIn" hidden>
+        <p class="dialog-words">Signed in. Your plans connect from the popup.</p>
+        <label class="account-row">
+          <span class="account-row-words">
+            <b>Keep a copy of my proxies in my account</b>
+            <span id="copySaid"></span>
+          </span>
+          <input type="checkbox" class="toggle" id="copyOn" />
+        </label>
+        <div class="account-row">
+          <span class="account-row-words">
+            <b>Bring my account's list here</b>
+            <span>Adds the proxies your account keeps that this browser does not have. Nothing here is changed or removed.</span>
+          </span>
+          <button type="button" class="btn" id="copyPull">Bring them</button>
+        </div>
+      </div>
+      <p class="dialog-said" id="accountMsg" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn--lg" id="accountSignOut" hidden>Sign out</button>
+        <button type="button" class="btn btn--lg" id="accountClose">Not now</button>
+        <button type="button" class="btn btn--lg btn--primary" id="accountSignIn">Sign in with HProxy</button>
+      </div>
+    </div>
+
+    <script src="expiry.js"></script>
+    <script src="failure.js"></script>
+    <script src="places.js"></script>
+    <!-- The optional HProxy account (1.2.0). -->
+    <script src="account.js"></script>
+    <!-- A site read the way a person writes it, and the way each site goes: the log names it (1.2.0). -->
+    <script src="sites.js"></script>
+    <script src="routes.js"></script>
+    <script type="module" src="proxies.js"></script>
+  </body>
+</html>

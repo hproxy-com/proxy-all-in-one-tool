@@ -51,6 +51,17 @@ use crate::Outcome;
 const MAX_LINES: usize = 10_000;
 /// Most proxies listed one by one in an answer. The rest are counted.
 const MAX_LISTED: usize = 200;
+/// The biggest list file a tool opens. Ten thousand proxy lines with logins are
+/// well under one megabyte, so a file far past this is the wrong file, and
+/// reading it whole before counting its lines would fill the memory first.
+const MAX_LIST_BYTES: u64 = 16 * 1024 * 1024;
+/// The names a proxy list file goes by. The model chooses the path, and a page it
+/// read can try to steer that choice (prompt injection), so the tools open only
+/// files that are plainly lists: never a key, a `.env`, a config or a browser
+/// profile. Paths a person set when starting the server (`HPROXY_PROXY_FILE`, a
+/// Docker secret with no extension) and `hproxy check --file` in a terminal are
+/// the person's own choice and stay open to any file.
+const LIST_FILE_KINDS: [&str; 5] = ["txt", "csv", "tsv", "list", "lst"];
 /// How many saved proxies and groups `proxy_places` lists of each unless asked
 /// for more: a person with a thousand saved sessions searches instead.
 const PLACES_LISTED: usize = 50;
@@ -774,6 +785,9 @@ async fn build_unsaved_source(args: &Value, free: bool) -> Result<Source, String
         return Ok(Source::Fixed(upstream::parse(&line)?));
     }
     if let Some(path) = arg_str(args, "file") {
+        // The model chose this path: a list's name and size first. The server's own
+        // HPROXY_PROXY_FILE below was set by the person and is opened as it is.
+        list_file_ok(&path)?;
         return list_source(&path, rotate);
     }
     // Nothing named: the proxy this server was started with, so its login
@@ -903,7 +917,37 @@ fn masked(line: &str) -> String {
     }
 }
 
+/// Whether a path the model gave may be opened as a proxy list: a list's name
+/// (`LIST_FILE_KINDS`), a plain file, at most `MAX_LIST_BYTES`. Checked before a
+/// single byte is read.
+fn list_file_ok(path: &str) -> Result<(), String> {
+    let p = std::path::Path::new(path);
+    let kind = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if !kind.as_deref().is_some_and(|k| LIST_FILE_KINDS.contains(&k)) {
+        return Err(format!(
+            "{path}: this tool opens proxy lists named .txt, .csv, .tsv, .list or .lst only, so a file that is \
+             not a list (a key, a .env, a config) is never read. Save the list under one of those names, or run \
+             `hproxy check --file` in a terminal"
+        ));
+    }
+    let meta = std::fs::metadata(p).map_err(|e| format!("could not read {path}: {}", e.kind()))?;
+    if !meta.is_file() {
+        return Err(format!("{path} is not a file"));
+    }
+    if meta.len() > MAX_LIST_BYTES {
+        return Err(format!(
+            "{path} is {} MB, and a list this tool opens is at most {} MB. Split it, or run `hproxy check --file` \
+             in a terminal",
+            meta.len() / (1024 * 1024),
+            MAX_LIST_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(())
+}
+
+/// The lines of a list the model named (`proxy_check`'s `file`).
 fn read_lines(path: &str) -> Result<Vec<String>, String> {
+    list_file_ok(path)?;
     let text = std::fs::read_to_string(path).map_err(|e| format!("could not read {path}: {}", e.kind()))?;
     Ok(text
         .lines()
@@ -1184,6 +1228,48 @@ fn check_call(name: &str, args: &Value) -> Result<(), String> {
 mod tests {
     use super::*;
     use hproxy_probe::Failure;
+
+    #[test]
+    fn a_tool_opens_only_files_that_are_plainly_lists() {
+        // Whatever a page told the model, these are never opened: refused by name,
+        // before anything touches the disk.
+        for path in [
+            ".env",
+            "id_rsa",
+            "C:/Users/x/.ssh/id_ed25519",
+            "config.yaml",
+            "key.json",
+            "notes",
+            "a.txt.exe",
+        ] {
+            let e = list_file_ok(path).unwrap_err();
+            assert!(e.contains("opens proxy lists named"), "{path}: {e}");
+        }
+        let dir = std::env::temp_dir().join(format!("hproxy-list-rule-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A list, by any of its names and in any case, opens.
+        for name in ["proxies.txt", "LIST.CSV", "x.tsv", "y.list", "z.lst"] {
+            let f = dir.join(name);
+            std::fs::write(&f, "203.0.113.7:8080\n").unwrap();
+            assert!(list_file_ok(f.to_str().unwrap()).is_ok(), "{name}");
+        }
+        // A folder that only looks like a list.
+        let folder = dir.join("folder.txt");
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(list_file_ok(folder.to_str().unwrap())
+            .unwrap_err()
+            .contains("is not a file"));
+        // Too big: refused from its size alone, never read.
+        let big = dir.join("big.txt");
+        std::fs::File::create(&big)
+            .unwrap()
+            .set_len(MAX_LIST_BYTES + 1)
+            .unwrap();
+        assert!(list_file_ok(big.to_str().unwrap())
+            .unwrap_err()
+            .contains("at most 16 MB"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_wrong_tool_names_the_closest_and_lists_them_all() {
